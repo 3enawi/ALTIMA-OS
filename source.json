@@ -24,7 +24,17 @@
           "NSSpeechRecognitionUsageDescription": "ALTIMA OS transcribes short voice commands locally on demand."
         }
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.3.1",
+          "buildVersion": "9",
+          "date": "2026-12-25",
+          "localizedDescription": "ALTIMA OS v0.3.1-b9 — Update in place via SideStore (no delete required).",
+          "downloadURL": "https://github.com/3enawi/ALTIMA-OS/releases/download/v0.3.1-b9/ALTIMAOS-iPad-Unsigned.ipa",
+          "size": 1217888,
+          "minOSVersion": "17.0"
+        }
+      ]
     },
     {
       "name": "ALTIMA Link",
@@ -42,7 +52,17 @@
           "NSLocationWhenInUseUsageDescription": "ALTIMA Link sends live GPS coordinates, speed, and heading to your iPad running ALTIMA OS."
         }
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "0.3.1",
+          "buildVersion": "9",
+          "date": "2026-12-25",
+          "localizedDescription": "ALTIMA OS v0.3.1-b9 — Update in place via SideStore (no delete required).",
+          "downloadURL": "https://github.com/3enawi/ALTIMA-OS/releases/download/v0.3.1-b9/ALTIMALink-iPhone-Unsigned.ipa",
+          "size": 502971,
+          "minOSVersion": "17.0"
+        }
+      ]
     }
   ],
   "news": []
