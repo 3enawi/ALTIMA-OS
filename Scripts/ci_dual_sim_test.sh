@@ -11,15 +11,36 @@ IPHONE_ID=""
 IPAD_REC_PID=""
 IPHONE_REC_PID=""
 
+stop_recorder() {
+  local pid="$1"
+  local max_wait="${2:-25}"
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    return 0
+  fi
+  kill -INT "$pid" 2>/dev/null || true
+  local waited=0
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$max_wait" ]; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "WARN: recordVideo pid $pid exceeded ${max_wait}s finalize timeout; terminating."
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 2
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
+}
+
 cleanup() {
   set +e
-  if [ -n "$IPAD_REC_PID" ] && kill -0 "$IPAD_REC_PID" 2>/dev/null; then
-    kill -INT "$IPAD_REC_PID" 2>/dev/null || true
-    wait "$IPAD_REC_PID" 2>/dev/null || true
+  if [ -n "$IPAD_REC_PID" ]; then
+    stop_recorder "$IPAD_REC_PID" 10
+    IPAD_REC_PID=""
   fi
-  if [ -n "$IPHONE_REC_PID" ] && kill -0 "$IPHONE_REC_PID" 2>/dev/null; then
-    kill -INT "$IPHONE_REC_PID" 2>/dev/null || true
-    wait "$IPHONE_REC_PID" 2>/dev/null || true
+  if [ -n "$IPHONE_REC_PID" ]; then
+    stop_recorder "$IPHONE_REC_PID" 10
+    IPHONE_REC_PID=""
   fi
   if [ -n "$IPAD_ID" ]; then
     xcrun simctl shutdown "$IPAD_ID" 2>/dev/null || true
@@ -69,8 +90,18 @@ import json, subprocess, sys
 raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"])
 data = json.loads(raw)
 
-ipad_id = None
-iphone_id = None
+ipad_candidates = []
+iphone_candidates = []
+
+def ipad_rank(name: str) -> int:
+    # Prefer smaller standard iPads (faster software encode, closer to iPad 8 10.2")
+    if name.startswith("iPad (") or "A16" in name or "10th generation" in name:
+        return 0
+    if "iPad Air 11" in name or "iPad mini" in name:
+        return 1
+    if "iPad Pro 11" in name:
+        return 2
+    return 3
 
 # Prefer newest runtime (reverse sort)
 for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
@@ -80,10 +111,14 @@ for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
         if not d.get("isAvailable", False):
             continue
         name = d.get("name", "")
-        if ipad_id is None and "iPad" in name:
-            ipad_id = d["udid"]
-        if iphone_id is None and "iPhone" in name:
-            iphone_id = d["udid"]
+        if "iPad" in name:
+            ipad_candidates.append((ipad_rank(name), d["udid"]))
+        elif "iPhone" in name:
+            iphone_candidates.append(d["udid"])
+
+ipad_candidates.sort(key=lambda pair: pair[0])
+ipad_id = ipad_candidates[0][1] if ipad_candidates else None
+iphone_id = iphone_candidates[0] if iphone_candidates else None
 
 if not ipad_id or not iphone_id:
     print(f"Could not find both iPad ({ipad_id}) and iPhone ({iphone_id}) simulators.", file=sys.stderr)
@@ -120,35 +155,36 @@ echo "=== 6. Launching Dual-Device Live Drive Session ==="
 xcrun simctl launch "$IPAD_ID" "$IPAD_BUNDLE" --ci-fast-boot --ci-nav-3d
 sleep 3
 xcrun simctl launch "$IPHONE_ID" "$IPHONE_BUNDLE" --ci-autoconnect-localhost --ci-sim-drive
+sleep 2
 
-# Record videos (best effort — never fail test if headless encoder unavailable)
+# Record sequentially (one H.264 encoder at a time avoids CPU thrashing & bloat)
+echo "Recording iPad live drive video (~8s)..."
 xcrun simctl io "$IPAD_ID" recordVideo --codec=h264 --force "$OUT_DIR/ipad-live-drive.mp4" >/dev/null 2>&1 &
 IPAD_REC_PID=$!
-xcrun simctl io "$IPHONE_ID" recordVideo --codec=h264 --force "$OUT_DIR/iphone-altimalink-drive.mp4" >/dev/null 2>&1 &
-IPHONE_REC_PID=$!
 
-sleep 3
+sleep 1
 xcrun simctl io "$IPAD_ID" screenshot "$OUT_DIR/01-ipad-drive-start.png"
 xcrun simctl io "$IPHONE_ID" screenshot "$OUT_DIR/01-iphone-link-connected.png"
 
-sleep 5
+sleep 3
 xcrun simctl io "$IPAD_ID" screenshot "$OUT_DIR/02-ipad-drive-mid-turn.png"
 
-sleep 5
+sleep 4
 xcrun simctl io "$IPAD_ID" screenshot "$OUT_DIR/03-ipad-drive-cruising.png"
-xcrun simctl io "$IPHONE_ID" screenshot "$OUT_DIR/02-iphone-link-streaming.png"
 
-# Stop video recording cleanly so MP4 headers finalize properly
-if [ -n "$IPAD_REC_PID" ] && kill -0 "$IPAD_REC_PID" 2>/dev/null; then
-  kill -INT "$IPAD_REC_PID" 2>/dev/null || true
-  wait "$IPAD_REC_PID" 2>/dev/null || true
-  IPAD_REC_PID=""
-fi
-if [ -n "$IPHONE_REC_PID" ] && kill -0 "$IPHONE_REC_PID" 2>/dev/null; then
-  kill -INT "$IPHONE_REC_PID" 2>/dev/null || true
-  wait "$IPHONE_REC_PID" 2>/dev/null || true
-  IPHONE_REC_PID=""
-fi
+stop_recorder "$IPAD_REC_PID" 25
+IPAD_REC_PID=""
+
+echo "Recording iPhone companion video (~5s)..."
+xcrun simctl io "$IPHONE_ID" recordVideo --codec=h264 --force "$OUT_DIR/iphone-altimalink-drive.mp4" >/dev/null 2>&1 &
+IPHONE_REC_PID=$!
+
+sleep 4
+xcrun simctl io "$IPHONE_ID" screenshot "$OUT_DIR/02-iphone-link-streaming.png"
+sleep 1
+
+stop_recorder "$IPHONE_REC_PID" 25
+IPHONE_REC_PID=""
 
 echo "=== 7. Capturing Probe JSON & OSLog ==="
 IPAD_CONTAINER=$(xcrun simctl get_app_container "$IPAD_ID" "$IPAD_BUNDLE" data)

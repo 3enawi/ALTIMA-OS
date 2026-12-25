@@ -4,6 +4,10 @@
 DerivedData/
 build/
 dist/
+sim-artifacts/
+*-Simulator.zip
+ALTIMAOS/Configuration/Info.plist
+ALTIMALink/Configuration/Info.plist
 *.ipa
 *.xcarchive
 *.dSYM

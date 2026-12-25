@@ -14,6 +14,16 @@
       "iconURL": "https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/ALTIMAOS/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "#E03A2E",
       "category": "utilities",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "ALTIMA OS uses the local network to pair with ALTIMA Link on your iPhone and enable optional PIN-protected Wi-Fi Drop movie transfers.",
+          "NSBluetoothAlwaysUsageDescription": "ALTIMA OS inspects Bluetooth BLE availability for diagnostics and remote accessory awareness.",
+          "NSLocationWhenInUseUsageDescription": "ALTIMA OS uses location for live maps, speedometer, and trip metrics when local GPS is available.",
+          "NSMicrophoneUsageDescription": "ALTIMA OS uses the microphone only when you tap the Voice Command button.",
+          "NSSpeechRecognitionUsageDescription": "ALTIMA OS transcribes short voice commands locally on demand."
+        }
+      },
       "versions": []
     },
     {
@@ -25,6 +35,13 @@
       "iconURL": "https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/ALTIMALink/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "#E03A2E",
       "category": "utilities",
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "ALTIMA Link discovers and connects to ALTIMA OS on your iPad over local Wi-Fi or Personal Hotspot.",
+          "NSLocationWhenInUseUsageDescription": "ALTIMA Link sends live GPS coordinates, speed, and heading to your iPad running ALTIMA OS."
+        }
+      },
       "versions": []
     }
   ],

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Proper Swift lexical brace/paren/bracket validator + YAML & project.yml cross-check."""
 
+import json
 import os
 import re
 import sys
@@ -154,6 +155,52 @@ def check_tabs_and_paths(root: str):
         target = os.path.join(root, rel)
         if not os.path.exists(target):
             errors.append(f"project.yml path missing: {rel}")
+
+    # Verify MARKETING_VERSION matches CFBundleShortVersionString in both targets
+    mv = re.search(r'(?m)^\s*MARKETING_VERSION:\s*"?([^"\s]+)"?\s*$', proj)
+    if not mv or not re.match(r"^\d+\.\d+(?:\.\d+)?$", mv.group(1)):
+        errors.append(f"project.yml MARKETING_VERSION invalid or missing: {mv.group(1) if mv else None}")
+    else:
+        expected_ver = mv.group(1)
+        bundle_vers = re.findall(r'(?m)^\s*CFBundleShortVersionString:\s*"?([^"\s]+)"?\s*$', proj)
+        if len(bundle_vers) < 2 or any(v != expected_ver for v in bundle_vers):
+            errors.append(f"CFBundleShortVersionString mismatch vs MARKETING_VERSION ({expected_ver}): {bundle_vers}")
+
+    # Verify source.json schema skeleton
+    source_path = os.path.join(root, "source.json")
+    if os.path.exists(source_path):
+        try:
+            with open(source_path, encoding="utf-8") as fh:
+                src = json.load(fh)
+            if src.get("identifier") != "com.altimaos.source":
+                errors.append(f"source.json identifier unexpected: {src.get('identifier')}")
+            app_ids = [a.get("bundleIdentifier") for a in src.get("apps", [])]
+            for req_id in ("com.altimaos.infotainment", "com.altimaos.link"):
+                if req_id not in app_ids:
+                    errors.append(f"source.json missing app: {req_id}")
+        except Exception as exc:
+            errors.append(f"source.json invalid JSON: {exc}")
+
+    # Verify shell scripts use LF only & contain no BSD-incompatible '\s' inside sed expressions
+    shell_targets = []
+    scripts_dir = os.path.join(root, "Scripts")
+    if os.path.isdir(scripts_dir):
+        for fn in os.listdir(scripts_dir):
+            if fn.endswith(".sh"):
+                shell_targets.append(os.path.join(scripts_dir, fn))
+    ci_path = os.path.join(root, ".github", "workflows", "ci.yml")
+    if os.path.exists(ci_path):
+        shell_targets.append(ci_path)
+
+    for sp in shell_targets:
+        rel_sp = os.path.relpath(sp, root)
+        raw = open(sp, "rb").read()
+        if sp.endswith(".sh") and b"\r" in raw:
+            errors.append(f"CRLF line ending found in shell script: {rel_sp}")
+        text = raw.decode("utf-8")
+        for idx, l in enumerate(text.splitlines(), 1):
+            if re.search(r"\bsed\b", l) and r"\s" in l:
+                errors.append(f"BSD-incompatible '\\s' in sed command at {rel_sp}:{idx}")
 
     return errors
 

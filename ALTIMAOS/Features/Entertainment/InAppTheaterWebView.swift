@@ -87,7 +87,7 @@ extension InAppBrowserController: WKNavigationDelegate, WKUIDelegate {
         Task { @MainActor [weak self] in self?.syncState() }
     }
 
-    public nonisolated func webView(
+    public func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,

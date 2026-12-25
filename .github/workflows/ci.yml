@@ -16,6 +16,10 @@ on:
           - macos-15
           - macos-26
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ${{ inputs.runner || 'macos-15' }}
@@ -25,7 +29,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Xcode & SDK version
         run: |
@@ -40,12 +44,37 @@ jobs:
 
       - name: Run Unit Tests on Auto-Detected iPad Simulator
         run: |
-          set -o pipefail
-          SIM_ID=$(xcrun simctl list devices available | grep -i "iPad" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/' || true)
-          if [ -z "$SIM_ID" ]; then
-            echo "No iPad simulator found, falling back to first available iPhone simulator."
-            SIM_ID=$(xcrun simctl list devices available | grep -i "iPhone" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
-          fi
+          set -euo pipefail
+          SIM_ID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          ipads, iphones = [], []
+          def ipad_rank(name: str) -> int:
+              if name.startswith("iPad (") or "A16" in name or "10th generation" in name:
+                  return 0
+              if "iPad Air 11" in name or "iPad mini" in name:
+                  return 1
+              if "iPad Pro 11" in name:
+                  return 2
+              return 3
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
+              if "iOS" not in runtime:
+                  continue
+              for d in devs:
+                  if not d.get("isAvailable", False):
+                      continue
+                  name = d.get("name", "")
+                  if "iPad" in name:
+                      ipads.append((ipad_rank(name), d["udid"]))
+                  elif "iPhone" in name:
+                      iphones.append(d["udid"])
+          ipads.sort(key=lambda pair: pair[0])
+          chosen = ipads[0][1] if ipads else (iphones[0] if iphones else None)
+          if not chosen:
+              sys.exit("No available iOS simulator found.")
+          print(chosen)
+          PY
+          )
           echo "Using Simulator ID: $SIM_ID"
           xcodebuild test \
             -project ALTIMA-OS.xcodeproj \
@@ -62,14 +91,14 @@ jobs:
 
       - name: Upload Dual-Simulator Videos & Screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Dual-Simulator-Drive-Preview
           path: sim-artifacts/
 
       - name: Upload Appetize.io Simulator Builds
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Appetize-Simulator-Builds
           path: |
@@ -123,27 +152,38 @@ jobs:
           rm -rf Payload
 
       - name: Upload ALTIMAOS iPad Unsigned IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ALTIMAOS-iPad-Unsigned
           path: ALTIMAOS-iPad-Unsigned.ipa
 
       - name: Upload ALTIMALink iPhone Unsigned IPA
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ALTIMALink-iPhone-Unsigned
           path: ALTIMALink-iPhone-Unsigned.ipa
 
       - name: Publish GitHub Release & Update SideStore source.json
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          VERSION=$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -n 1 | sed -E 's/.*MARKETING_VERSION:\s*"?([^" ]+)"?.*/\1/')
+          VERSION=$(python3 -c '
+          import re, sys, pathlib
+          text = pathlib.Path("project.yml").read_text(encoding="utf-8")
+          m = re.search(r"(?m)^\s*MARKETING_VERSION:\s*\"?([0-9]+(?:\.[0-9]+){1,2})\"?\s*$", text)
+          if not m:
+              sys.exit("ERROR: Valid MARKETING_VERSION not found in project.yml")
+          print(m.group(1))
+          ')
           TAG="v${VERSION}-b${RUN_NUMBER}"
+          if ! [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){1,2}-b[0-9]+$ ]]; then
+            echo "ERROR: Invalid release tag: $TAG" >&2
+            exit 1
+          fi
           RELEASE_DATE=$(date -u +%Y-%m-%d)
           echo "Publishing release ${TAG} (version=${VERSION}, build=${RUN_NUMBER}, date=${RELEASE_DATE})"
 
@@ -153,6 +193,7 @@ jobs:
             gh release create "$TAG" \
               ALTIMAOS-iPad-Unsigned.ipa \
               ALTIMALink-iPhone-Unsigned.ipa \
+              --target "${GITHUB_SHA}" \
               --title "ALTIMA OS ${TAG}" \
               --notes "Automated unsigned ARM64 IPAs for SideStore OTA updates & iloader." \
               --latest
@@ -180,6 +221,15 @@ jobs:
             echo "source.json unchanged, nothing to commit."
           else
             git commit -m "chore(source): publish ${TAG} to SideStore source.json [skip ci]"
-            git pull --rebase origin main
-            git push origin HEAD:main
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main
+              if git push origin HEAD:main; then
+                break
+              fi
+              echo "Push attempt ${attempt} failed; retrying..."
+              sleep 2
+              if [ "$attempt" -eq 3 ]; then
+                exit 1
+              fi
+            done
           fi

@@ -10,8 +10,13 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List
+
+VERSION_RE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
+BUILD_RE = re.compile(r"^\d+$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 DEFAULT_REPO = "3enawi/ALTIMA-OS"
 DEFAULT_BRANCH = "main"
@@ -38,6 +43,16 @@ APP_DEFAULTS: Dict[str, Dict[str, Any]] = {
         ),
         "tintColor": "#E03A2E",
         "category": "utilities",
+        "appPermissions": {
+            "entitlements": [],
+            "privacy": {
+                "NSLocalNetworkUsageDescription": "ALTIMA OS uses the local network to pair with ALTIMA Link on your iPhone and enable optional PIN-protected Wi-Fi Drop movie transfers.",
+                "NSBluetoothAlwaysUsageDescription": "ALTIMA OS inspects Bluetooth BLE availability for diagnostics and remote accessory awareness.",
+                "NSLocationWhenInUseUsageDescription": "ALTIMA OS uses location for live maps, speedometer, and trip metrics when local GPS is available.",
+                "NSMicrophoneUsageDescription": "ALTIMA OS uses the microphone only when you tap the Voice Command button.",
+                "NSSpeechRecognitionUsageDescription": "ALTIMA OS transcribes short voice commands locally on demand.",
+            },
+        },
     },
     "com.altimaos.link": {
         "name": "ALTIMA Link",
@@ -55,6 +70,13 @@ APP_DEFAULTS: Dict[str, Dict[str, Any]] = {
         ),
         "tintColor": "#E03A2E",
         "category": "utilities",
+        "appPermissions": {
+            "entitlements": [],
+            "privacy": {
+                "NSLocalNetworkUsageDescription": "ALTIMA Link discovers and connects to ALTIMA OS on your iPad over local Wi-Fi or Personal Hotspot.",
+                "NSLocationWhenInUseUsageDescription": "ALTIMA Link sends live GPS coordinates, speed, and heading to your iPad running ALTIMA OS.",
+            },
+        },
     },
 }
 
@@ -104,6 +126,8 @@ def upsert_app_version(
         target["iconURL"] = f"{raw_base}/{icon_suffix}"
         target["versions"] = []
         apps.append(target)
+
+    target["appPermissions"] = APP_DEFAULTS[bundle_id]["appPermissions"]
 
     existing: List[Dict[str, Any]] = target.get("versions", [])
     # Deduplicate same version + buildVersion or same downloadURL
@@ -177,8 +201,35 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def validate_inputs(args: argparse.Namespace) -> None:
+    if not VERSION_RE.match(args.version):
+        raise SystemExit(
+            f"Invalid --version '{args.version}': expected semantic version like 0.3.1"
+        )
+    if not BUILD_RE.match(str(args.build_version)):
+        raise SystemExit(
+            f"Invalid --build-version '{args.build_version}': expected digits only"
+        )
+    if not DATE_RE.match(args.date):
+        raise SystemExit(
+            f"Invalid --date '{args.date}': expected YYYY-MM-DD"
+        )
+    for flag, url in (("--ios-url", args.ios_url), ("--link-url", args.link_url)):
+        if url is None:
+            continue
+        if (
+            not url.startswith("https://")
+            or any(ch.isspace() for ch in url)
+            or not url.endswith(".ipa")
+        ):
+            raise SystemExit(
+                f"Invalid {flag} '{url}': must be an https:// URL ending in .ipa with no whitespace"
+            )
+
+
 def main() -> int:
     args = parse_args()
+    validate_inputs(args)
     source_path = Path(args.source)
 
     if source_path.exists():
