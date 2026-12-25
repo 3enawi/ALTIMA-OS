@@ -1,17 +1,17 @@
 import SwiftUI
 
 public enum AltimaAccentPreset: String, CaseIterable, Identifiable, Codable {
-    case nismoCrimson = "Nismo Crimson"
-    case porscheSilver = "OEM Silver"
-    case glacierBlue = "Glacier Blue"
+    case nismoCrimson = "Nismo Vermilion"
+    case signalAmber = "Signal Amber"
+    case porscheSilver = "Polestar Titanium"
 
     public var id: String { rawValue }
 
     public var color: Color {
         switch self {
-        case .nismoCrimson: return Color(red: 224 / 255, green: 58 / 255, blue: 62 / 255)
-        case .porscheSilver: return Color(red: 214 / 255, green: 220 / 255, blue: 229 / 255)
-        case .glacierBlue: return Color(red: 74 / 255, green: 163 / 255, blue: 255 / 255)
+        case .nismoCrimson: return Color(red: 220 / 255, green: 38 / 255, blue: 38 / 255)
+        case .signalAmber: return Color(red: 234 / 255, green: 179 / 255, blue: 8 / 255)
+        case .porscheSilver: return Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)
         }
     }
 }
@@ -24,6 +24,7 @@ public enum AltimaAppearanceMode: String, CaseIterable, Identifiable, Codable {
     public var id: String { rawValue }
 }
 
+/// Precision industrial automotive palette (Polestar / Porsche PCM / Dieter Rams matte obsidian).
 public struct AltimaPalette {
     public let background: Color
     public let surface: Color
@@ -47,23 +48,23 @@ public struct AltimaPalette {
         }
         if useDark {
             return AltimaPalette(
-                background: Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255),
-                surface: Color(red: 21 / 255, green: 24 / 255, blue: 30 / 255),
-                surfaceElevated: Color(red: 28 / 255, green: 32 / 255, blue: 40 / 255),
-                border: Color(red: 38 / 255, green: 43 / 255, blue: 53 / 255),
-                primaryText: Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255),
-                secondaryText: Color(red: 142 / 255, green: 150 / 255, blue: 164 / 255),
+                background: Color(red: 7 / 255, green: 8 / 255, blue: 10 / 255),      // #07080A pitch obsidian
+                surface: Color(red: 14 / 255, green: 16 / 255, blue: 20 / 255),       // #0E1014 matte carbon
+                surfaceElevated: Color(red: 20 / 255, green: 23 / 255, blue: 29 / 255), // #14171D anodized
+                border: Color(red: 37 / 255, green: 41 / 255, blue: 50 / 255),        // #252932 precision hairline
+                primaryText: Color(red: 242 / 255, green: 244 / 255, blue: 247 / 255), // #F2F4F7 instrument white
+                secondaryText: Color(red: 125 / 255, green: 133 / 255, blue: 148 / 255), // #7D8594 muted titanium
                 accent: accentPreset.color,
                 isDark: true
             )
         } else {
             return AltimaPalette(
-                background: Color(red: 235 / 255, green: 238 / 255, blue: 243 / 255),
-                surface: Color(red: 247 / 255, green: 249 / 255, blue: 252 / 255),
+                background: Color(red: 236 / 255, green: 238 / 255, blue: 242 / 255),
+                surface: Color(red: 246 / 255, green: 247 / 255, blue: 249 / 255),
                 surfaceElevated: Color.white,
-                border: Color(red: 205 / 255, green: 212 / 255, blue: 222 / 255),
-                primaryText: Color(red: 18 / 255, green: 22 / 255, blue: 28 / 255),
-                secondaryText: Color(red: 92 / 255, green: 102 / 255, blue: 118 / 255),
+                border: Color(red: 202 / 255, green: 208 / 255, blue: 218 / 255),
+                primaryText: Color(red: 15 / 255, green: 17 / 255, blue: 22 / 255),
+                secondaryText: Color(red: 90 / 255, green: 98 / 255, blue: 112 / 255),
                 accent: accentPreset.color,
                 isDark: false
             )

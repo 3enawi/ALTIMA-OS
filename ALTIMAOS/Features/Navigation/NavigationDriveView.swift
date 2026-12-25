@@ -1,9 +1,35 @@
 import AVFoundation
+import Combine
 import CoreLocation
 import MapKit
+import QuartzCore
 import SwiftUI
 
-/// Dedicated annotation moved live from iPhone GPS Bridge OR iPad local GPS.
+public enum MapStyleOption: String, CaseIterable, Identifiable {
+    case darkOEM = "Dark"
+    case satelliteHybrid = "Satellite"
+    case daylight = "Day"
+
+    public var id: String { rawValue }
+
+    public var iconName: String {
+        switch self {
+        case .darkOEM: return "moon.fill"
+        case .satelliteHybrid: return "globe.americas.fill"
+        case .daylight: return "sun.max.fill"
+        }
+    }
+
+    public var next: MapStyleOption {
+        switch self {
+        case .darkOEM: return .satelliteHybrid
+        case .satelliteHybrid: return .daylight
+        case .daylight: return .darkOEM
+        }
+    }
+}
+
+/// Dedicated annotation driven smoothly at 60 FPS directly from CADisplayLink (zero SwiftUI body redraws).
 public final class VehicleAnnotation: NSObject, MKAnnotation {
     @objc public dynamic var coordinate: CLLocationCoordinate2D
     public var heading: Double
@@ -14,33 +40,44 @@ public final class VehicleAnnotation: NSObject, MKAnnotation {
     }
 }
 
+/// Silky 60 FPS MKMapView with CADisplayLink interpolation, bounded dead-reckoning,
+/// directional vision cone, smart user-drag pause, and live map-style switching.
 public struct DarkMapKitView: UIViewRepresentable {
+    public let locationEngine: LocationAndMotionEngine?
     public let coordinate: CLLocationCoordinate2D?
     public let headingDegrees: Double
     public let destination: FavoriteDestination?
     public let route: MKRoute?
     public let followUser: Bool
     public let isNavigating3D: Bool
+    public let mapStyle: MapStyleOption
     public let isInteractive: Bool
+    public var onUserPanned: (() -> Void)?
     public var onLongPressCoordinate: ((CLLocationCoordinate2D) -> Void)?
 
     public init(
+        locationEngine: LocationAndMotionEngine? = nil,
         coordinate: CLLocationCoordinate2D?,
         headingDegrees: Double = 0,
         destination: FavoriteDestination?,
         route: MKRoute?,
         followUser: Bool,
         isNavigating3D: Bool = false,
+        mapStyle: MapStyleOption = .darkOEM,
         isInteractive: Bool,
+        onUserPanned: (() -> Void)? = nil,
         onLongPressCoordinate: ((CLLocationCoordinate2D) -> Void)? = nil
     ) {
+        self.locationEngine = locationEngine
         self.coordinate = coordinate
         self.headingDegrees = headingDegrees
         self.destination = destination
         self.route = route
         self.followUser = followUser
         self.isNavigating3D = isNavigating3D
+        self.mapStyle = mapStyle
         self.isInteractive = isInteractive
+        self.onUserPanned = onUserPanned
         self.onLongPressCoordinate = onLongPressCoordinate
     }
 
@@ -49,21 +86,22 @@ public struct DarkMapKitView: UIViewRepresentable {
     public func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
         map.delegate = context.coordinator
-        map.overrideUserInterfaceStyle = .dark
-        map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
-        map.showsUserLocation = false // We draw our own live bridged VehicleAnnotation (works on Wi-Fi-only iPad!)
+        map.showsUserLocation = false
         map.showsCompass = false
         map.showsScale = false
         map.isZoomEnabled = isInteractive
         map.isScrollEnabled = isInteractive
         map.isRotateEnabled = isInteractive
         map.isPitchEnabled = isInteractive
+        Self.applyStyle(mapStyle, to: map)
 
         if isInteractive {
             let lp = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
             lp.minimumPressDuration = 0.55
             map.addGestureRecognizer(lp)
         }
+
+        context.coordinator.attach(mapView: map, engine: locationEngine)
         return map
     }
 
@@ -73,37 +111,32 @@ public struct DarkMapKitView: UIViewRepresentable {
         map.isScrollEnabled = isInteractive
         map.isRotateEnabled = isInteractive
 
-        // Update live vehicle marker smoothly without recreating it
-        if let coord = coordinate {
-            if let existing = context.coordinator.vehicleAnnotation {
-                existing.heading = headingDegrees
-                UIView.animate(withDuration: 0.4) {
-                    existing.coordinate = coord
-                }
-                if let view = map.view(for: existing) {
-                    UIView.animate(withDuration: 0.35) {
-                        view.transform = CGAffineTransform(rotationAngle: CGFloat(headingDegrees * .pi / 180.0))
-                    }
-                }
-            } else {
-                let marker = VehicleAnnotation(coordinate: coord, heading: headingDegrees)
-                context.coordinator.vehicleAnnotation = marker
-                map.addAnnotation(marker)
+        if context.coordinator.lastStyle != mapStyle {
+            context.coordinator.lastStyle = mapStyle
+            Self.applyStyle(mapStyle, to: map)
+        }
+
+        // Seed target pose if not yet streaming from Combine
+        if context.coordinator.targetCoord == nil, let coord = coordinate {
+            context.coordinator.seedPose(coord: coord, heading: headingDegrees)
+        }
+
+        // Update destination pin only if changed
+        let newDestKey = destination.map { "\($0.latitude),\($0.longitude),\($0.name)" }
+        if context.coordinator.lastDestinationKey != newDestKey {
+            context.coordinator.lastDestinationKey = newDestKey
+            let nonVehiclePins = map.annotations.filter { !($0 is VehicleAnnotation) && !($0 is MKUserLocation) }
+            map.removeAnnotations(nonVehiclePins)
+            if let destination {
+                let pin = MKPointAnnotation()
+                pin.coordinate = CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)
+                pin.title = destination.name
+                pin.subtitle = destination.address
+                map.addAnnotation(pin)
             }
         }
 
-        // Replace destination pin only when changed
-        let nonVehiclePins = map.annotations.filter { !($0 is VehicleAnnotation) && !($0 is MKUserLocation) }
-        map.removeAnnotations(nonVehiclePins)
-        if let destination {
-            let pin = MKPointAnnotation()
-            pin.coordinate = CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)
-            pin.title = destination.name
-            pin.subtitle = destination.address
-            map.addAnnotation(pin)
-        }
-
-        // Replace route polyline only when object identity changes
+        // Update route polyline only when route identity changes
         let newRouteID = route.map { ObjectIdentifier($0) }
         if context.coordinator.lastRouteID != newRouteID {
             map.removeOverlays(map.overlays)
@@ -111,37 +144,215 @@ public struct DarkMapKitView: UIViewRepresentable {
             if let route {
                 map.addOverlay(route.polyline)
                 if !isNavigating3D {
-                    map.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 80, left: 60, bottom: 80, right: 60), animated: true)
+                    context.coordinator.isProgrammaticCameraMove = true
+                    map.setVisibleMapRect(route.polyline.boundingMapRect, edgePadding: UIEdgeInsets(top: 120, left: 80, bottom: 130, right: 80), animated: true)
                 }
             }
         }
 
-        // Camera control
-        if isNavigating3D, let coord = coordinate {
-            let camera = MKMapCamera(
-                lookingAtCenter: coord,
-                fromDistance: 460,
-                pitch: 56,
-                heading: headingDegrees >= 0 ? headingDegrees : 0
-            )
-            map.setCamera(camera, animated: true)
-        } else if followUser, let coord = coordinate {
-            let region = MKCoordinateRegion(center: coord, latitudinalMeters: 1_200, longitudinalMeters: 1_200)
-            map.setRegion(region, animated: true)
-        } else if route == nil, let destination, !followUser {
-            let coord = CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)
-            let region = MKCoordinateRegion(center: coord, latitudinalMeters: 2_000, longitudinalMeters: 2_000)
-            map.setRegion(region, animated: true)
+        // Trigger camera mode change cleanly when follow/3D toggles
+        if followUser != context.coordinator.lastFollowState || isNavigating3D != context.coordinator.last3DState {
+            context.coordinator.lastFollowState = followUser
+            context.coordinator.last3DState = isNavigating3D
+            if followUser {
+                context.coordinator.snapCameraToVehicle(animated: true)
+            }
+        }
+    }
+
+    public static func dismantleUIView(_ uiView: MKMapView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    private static func applyStyle(_ style: MapStyleOption, to map: MKMapView) {
+        switch style {
+        case .darkOEM:
+            map.overrideUserInterfaceStyle = .dark
+            map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        case .satelliteHybrid:
+            map.overrideUserInterfaceStyle = .dark
+            map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: .realistic)
+        case .daylight:
+            map.overrideUserInterfaceStyle = .light
+            map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .default)
         }
     }
 
     public final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: DarkMapKitView
+        private weak var mapView: MKMapView?
+        private var poseCancellable: AnyCancellable?
+        private var displayLink: CADisplayLink?
+
         var vehicleAnnotation: VehicleAnnotation?
         var lastRouteID: ObjectIdentifier?
+        var lastDestinationKey: String?
+        var lastStyle: MapStyleOption?
+        var lastFollowState: Bool = true
+        var last3DState: Bool = false
+        var isProgrammaticCameraMove: Bool = false
+
+        // Interpolation & bounded dead-reckoning state
+        var targetCoord: CLLocationCoordinate2D?
+        private var renderedCoord: CLLocationCoordinate2D?
+        private var targetHeading: Double = 0
+        private var renderedHeading: Double = 0
+        private var targetSpeedMPS: Double = 0
+        private var lastFixTime: CFTimeInterval = 0
+        private var lastFrameTime: CFTimeInterval = 0
+        private var lastCameraSyncTime: CFTimeInterval = 0
 
         init(_ parent: DarkMapKitView) {
             self.parent = parent
+            self.lastStyle = parent.mapStyle
+            self.lastFollowState = parent.followUser
+            self.last3DState = parent.isNavigating3D
+        }
+
+        func attach(mapView: MKMapView, engine: LocationAndMotionEngine?) {
+            self.mapView = mapView
+            poseCancellable?.cancel()
+            if let engine {
+                poseCancellable = engine.livePoseSubject
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] pose in
+                        self?.ingestPose(pose)
+                    }
+            }
+            displayLink?.invalidate()
+            let dl = CADisplayLink(target: self, selector: #selector(onDisplayFrame(_:)))
+            dl.preferredFramesPerSecond = 60
+            dl.add(to: .main, forMode: .common)
+            displayLink = dl
+        }
+
+        func detach() {
+            displayLink?.invalidate()
+            displayLink = nil
+            poseCancellable?.cancel()
+            poseCancellable = nil
+        }
+
+        func seedPose(coord: CLLocationCoordinate2D, heading: Double) {
+            targetCoord = coord
+            renderedCoord = coord
+            targetHeading = heading
+            renderedHeading = heading
+            lastFixTime = CACurrentMediaTime()
+            ensureAnnotation(at: coord, heading: heading)
+            snapCameraToVehicle(animated: false)
+        }
+
+        private func ingestPose(_ pose: LiveVehiclePose) {
+            let newCoord = CLLocationCoordinate2D(latitude: pose.latitude, longitude: pose.longitude)
+            if targetCoord == nil {
+                seedPose(coord: newCoord, heading: pose.headingDegrees)
+            } else {
+                targetCoord = newCoord
+                targetHeading = pose.headingDegrees
+                targetSpeedMPS = max(0, pose.speedMPS)
+                lastFixTime = CACurrentMediaTime()
+            }
+        }
+
+        private func ensureAnnotation(at coord: CLLocationCoordinate2D, heading: Double) {
+            guard let mapView else { return }
+            if let existing = vehicleAnnotation {
+                existing.coordinate = coord
+                existing.heading = heading
+            } else {
+                let marker = VehicleAnnotation(coordinate: coord, heading: heading)
+                vehicleAnnotation = marker
+                mapView.addAnnotation(marker)
+            }
+        }
+
+        @objc private func onDisplayFrame(_ link: CADisplayLink) {
+            guard let mapView, let baseTarget = targetCoord, let current = renderedCoord else { return }
+            let now = link.timestamp
+            let dt = lastFrameTime > 0 ? min(0.1, max(0.001, now - lastFrameTime)) : (1.0 / 60.0)
+            lastFrameTime = now
+
+            // Bounded forward dead-reckoning (max 1.4s extrapolate when moving > 0.8 m/s)
+            let age = min(1.4, max(0, now - lastFixTime))
+            let goalCoord: CLLocationCoordinate2D
+            if targetSpeedMPS >= 0.8 && age > 0 {
+                let distMeters = targetSpeedMPS * age
+                let rad = targetHeading * .pi / 180.0
+                let dLat = (distMeters * cos(rad)) / 111_320.0
+                let cosLat = max(0.1, cos(baseTarget.latitude * .pi / 180.0))
+                let dLon = (distMeters * sin(rad)) / (111_320.0 * cosLat)
+                goalCoord = CLLocationCoordinate2D(latitude: baseTarget.latitude + dLat, longitude: baseTarget.longitude + dLon)
+            } else {
+                goalCoord = baseTarget
+            }
+
+            // Exponential smoothing toward goal at 60 FPS
+            let posAlpha = min(1.0, dt * 8.5)
+            let nextLat = current.latitude + (goalCoord.latitude - current.latitude) * posAlpha
+            let nextLon = current.longitude + (goalCoord.longitude - current.longitude) * posAlpha
+            let nextCoord = CLLocationCoordinate2D(latitude: nextLat, longitude: nextLon)
+            renderedCoord = nextCoord
+
+            // Shortest angular delta for heading rotation
+            var deltaAngle = (targetHeading - renderedHeading).truncatingRemainder(dividingBy: 360)
+            if deltaAngle > 180 { deltaAngle -= 360 }
+            if deltaAngle < -180 { deltaAngle += 360 }
+            let headAlpha = min(1.0, dt * 12.0)
+            renderedHeading = (renderedHeading + deltaAngle * headAlpha + 360).truncatingRemainder(dividingBy: 360)
+
+            // Move puck + rotate vision cone directly on UIKit main thread (ZERO SwiftUI redraw!)
+            if let existing = vehicleAnnotation {
+                existing.coordinate = nextCoord
+                existing.heading = renderedHeading
+                if let view = mapView.view(for: existing) {
+                    view.transform = CGAffineTransform(rotationAngle: CGFloat(renderedHeading * .pi / 180.0))
+                }
+            } else {
+                ensureAnnotation(at: nextCoord, heading: renderedHeading)
+            }
+
+            // Smooth camera follow (throttled lightly so MapKit tiles never choke)
+            if parent.followUser && (now - lastCameraSyncTime) >= 0.05 {
+                lastCameraSyncTime = now
+                isProgrammaticCameraMove = true
+                if parent.isNavigating3D {
+                    let cam = MKMapCamera(
+                        lookingAtCenter: nextCoord,
+                        fromDistance: 460,
+                        pitch: 56,
+                        heading: renderedHeading
+                    )
+                    mapView.setCamera(cam, animated: false)
+                } else {
+                    mapView.setCenter(nextCoord, animated: false)
+                }
+            }
+        }
+
+        func snapCameraToVehicle(animated: Bool) {
+            guard let mapView, let coord = renderedCoord ?? targetCoord else { return }
+            isProgrammaticCameraMove = true
+            if parent.isNavigating3D {
+                let cam = MKMapCamera(lookingAtCenter: coord, fromDistance: 460, pitch: 56, heading: renderedHeading)
+                mapView.setCamera(cam, animated: animated)
+            } else {
+                let region = MKCoordinateRegion(center: coord, latitudinalMeters: 950, longitudinalMeters: 950)
+                mapView.setRegion(region, animated: animated)
+            }
+        }
+
+        public func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            if isProgrammaticCameraMove {
+                isProgrammaticCameraMove = false
+                return
+            }
+            if let gestures = mapView.subviews.first?.gestureRecognizers {
+                let userInteracting = gestures.contains { $0.state == .began || $0.state == .changed }
+                if userInteracting && parent.followUser {
+                    parent.onUserPanned?()
+                }
+            }
         }
 
         @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
@@ -154,30 +365,46 @@ public struct DarkMapKitView: UIViewRepresentable {
 
         public func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if let vehicle = annotation as? VehicleAnnotation {
-                let id = "altima-vehicle-puck"
+                let id = "altima-vision-cone-puck"
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: id)
                     ?? MKAnnotationView(annotation: vehicle, reuseIdentifier: id)
                 view.annotation = vehicle
                 view.canShowCallout = false
-                let size = CGSize(width: 44, height: 44)
+                let size = CGSize(width: 96, height: 96)
                 let renderer = UIGraphicsImageRenderer(size: size)
                 view.image = renderer.image { ctx in
                     let cg = ctx.cgContext
-                    cg.setFillColor(UIColor(red: 224 / 255, green: 58 / 255, blue: 62 / 255, alpha: 0.25).cgColor)
-                    cg.fillEllipse(in: CGRect(x: 2, y: 2, width: 40, height: 40))
-                    let path = UIBezierPath()
-                    path.move(to: CGPoint(x: 22, y: 8))
-                    path.addLine(to: CGPoint(x: 34, y: 33))
-                    path.addLine(to: CGPoint(x: 22, y: 27))
-                    path.addLine(to: CGPoint(x: 10, y: 33))
-                    path.close()
-                    cg.setFillColor(UIColor(red: 224 / 255, green: 58 / 255, blue: 62 / 255, alpha: 1.0).cgColor)
-                    cg.addPath(path.cgPath)
+                    let center = CGPoint(x: 48, y: 48)
+
+                    // Directional Vision Cone projecting forward (up)
+                    let conePath = UIBezierPath()
+                    conePath.move(to: center)
+                    conePath.addArc(withCenter: center, radius: 44, startAngle: -.pi * 0.72, endAngle: -.pi * 0.28, clockwise: true)
+                    conePath.close()
+                    cg.saveGState()
+                    cg.addPath(conePath.cgPath)
+                    cg.clip()
+                    let colors = [
+                        UIColor(red: 220 / 255, green: 38 / 255, blue: 38 / 255, alpha: 0.42).cgColor,
+                        UIColor(red: 220 / 255, green: 38 / 255, blue: 38 / 255, alpha: 0.0).cgColor
+                    ] as CFArray
+                    if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                        cg.drawRadialGradient(grad, startCenter: center, startRadius: 6, endCenter: center, endRadius: 44, options: [])
+                    }
+                    cg.restoreGState()
+
+                    // Machined center chevron puck
+                    cg.setFillColor(UIColor.white.cgColor)
+                    cg.fillEllipse(in: CGRect(x: 35, y: 35, width: 26, height: 26))
+                    let chevron = UIBezierPath()
+                    chevron.move(to: CGPoint(x: 48, y: 39))
+                    chevron.addLine(to: CGPoint(x: 56, y: 55))
+                    chevron.addLine(to: CGPoint(x: 48, y: 51))
+                    chevron.addLine(to: CGPoint(x: 40, y: 55))
+                    chevron.close()
+                    cg.setFillColor(UIColor(red: 220 / 255, green: 38 / 255, blue: 38 / 255, alpha: 1.0).cgColor)
+                    cg.addPath(chevron.cgPath)
                     cg.fillPath()
-                    cg.setStrokeColor(UIColor.white.cgColor)
-                    cg.setLineWidth(2.2)
-                    cg.addPath(path.cgPath)
-                    cg.strokePath()
                 }
                 view.transform = CGAffineTransform(rotationAngle: CGFloat(vehicle.heading * .pi / 180.0))
                 return view
@@ -188,7 +415,7 @@ public struct DarkMapKitView: UIViewRepresentable {
         public func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let poly = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: poly)
-                renderer.strokeColor = UIColor(red: 224 / 255, green: 58 / 255, blue: 62 / 255, alpha: 1.0)
+                renderer.strokeColor = UIColor(red: 220 / 255, green: 38 / 255, blue: 38 / 255, alpha: 1.0)
                 renderer.lineWidth = 7
                 renderer.lineCap = .round
                 return renderer
@@ -198,6 +425,7 @@ public struct DarkMapKitView: UIViewRepresentable {
     }
 }
 
+/// Primary Full-Bleed Industrial Cockpit Canvas (Home & Navigation unified).
 public struct NavigationDriveView: View {
     @EnvironmentObject var env: AppEnvironment
     @State private var searchQuery: String = ""
@@ -205,251 +433,335 @@ public struct NavigationDriveView: View {
     @State private var activeRoute: MKRoute?
     @State private var routeError: String?
     @State private var activeStepIndex: Int = 0
+    @State private var isFollowingUser: Bool = true
     @State private var isNavigating3D: Bool = false
+    @State private var mapStyle: MapStyleOption = .darkOEM
     @State private var voiceGuidanceEnabled: Bool = true
     @State private var lastSpokenStepIndex: Int = -1
-    @State private var showExternalApps: Bool = false
     @State private var synthesizer = AVSpeechSynthesizer()
 
     public var body: some View {
         let palette = env.palette
         let l10n = env.l10n
 
-        HStack(spacing: 14) {
-            // Left Control Panel (Search + Quick POI + Results/Favorites)
-            VStack(spacing: 12) {
-                OEMCard(palette: palette, padding: 12) {
-                    VStack(alignment: .leading, spacing: 10) {
+        ZStack {
+            // 100% Edge-to-Edge Full-Bleed 60 FPS Live Map
+            DarkMapKitView(
+                locationEngine: env.location,
+                coordinate: env.location.currentCoordinate,
+                headingDegrees: env.location.headingDegrees,
+                destination: env.selectedDestination,
+                route: activeRoute,
+                followUser: isFollowingUser,
+                isNavigating3D: isNavigating3D,
+                mapStyle: mapStyle,
+                isInteractive: true,
+                onUserPanned: { isFollowingUser = false },
+                onLongPressCoordinate: { coord in
+                    let dest = FavoriteDestination(
+                        name: env.language == .arabic ? "موقع محدد" : "Pinned Location",
+                        address: String(format: "%.4f, %.4f", coord.latitude, coord.longitude),
+                        latitude: coord.latitude,
+                        longitude: coord.longitude
+                    )
+                    env.selectedDestination = dest
+                    calculateRoute(to: dest)
+                }
+            )
+            .ignoresSafeArea(edges: .horizontal)
+
+            // Floating Machined Instrument Overlays
+            VStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    // Top-Left: Precision Search Bar + Quick Category Filter Strip
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(palette.secondaryText)
                             TextField(l10n.searchPlaces, text: $searchQuery)
                                 .textFieldStyle(.plain)
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(palette.primaryText)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
                                 .onSubmit { performSearch(query: searchQuery) }
-                            Button { performSearch(query: searchQuery) } label: {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
+                            if !searchQuery.isEmpty || !searchResults.isEmpty {
+                                Button {
+                                    searchQuery = ""
+                                    searchResults = []
+                                    routeError = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(palette.secondaryText)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(.horizontal, 12)
+                        .frame(height: 42)
+                        .background(machinedPanel(palette: palette, radius: 10))
 
-                        // 1-Tap Quick POI chips (stay 100% inside ALTIMA OS!)
+                        // Google-Maps-style horizontal quick filter chips
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
-                                poiChip(env.language == .arabic ? "بنزين" : "Gas", query: "Gas Station", icon: "fuelpump.fill", palette: palette)
-                                poiChip(env.language == .arabic ? "قهوة" : "Coffee", query: "Coffee", icon: "cup.and.saucer.fill", palette: palette)
-                                poiChip(env.language == .arabic ? "مسجد" : "Mosque", query: "Mosque", icon: "moon.stars.fill", palette: palette)
-                                poiChip(env.language == .arabic ? "مواقف" : "Parking", query: "Parking", icon: "parkingsign", palette: palette)
-                                poiChip(env.language == .arabic ? "مطعم" : "Food", query: "Restaurant", icon: "fork.knife", palette: palette)
+                                filterChip(env.language == .arabic ? "المنزل" : "Home", icon: "house.fill", palette: palette) {
+                                    if let home = env.library.favorites.first(where: { $0.name.lowercased().contains("home") || $0.name.contains("بيت") || $0.name.contains("منزل") }) {
+                                        env.selectedDestination = home
+                                        calculateRoute(to: home)
+                                    } else {
+                                        searchQuery = "Home"
+                                        performSearch(query: "Home")
+                                    }
+                                }
+                                filterChip(env.language == .arabic ? "العمل" : "Work", icon: "briefcase.fill", palette: palette) {
+                                    if let work = env.library.favorites.first(where: { $0.name.lowercased().contains("work") || $0.name.contains("عمل") }) {
+                                        env.selectedDestination = work
+                                        calculateRoute(to: work)
+                                    } else {
+                                        searchQuery = "Work"
+                                        performSearch(query: "Work")
+                                    }
+                                }
+                                filterChip(env.language == .arabic ? "وقود" : "Fuel", icon: "fuelpump.fill", palette: palette) {
+                                    performSearch(query: "Gas Station")
+                                }
+                                filterChip(env.language == .arabic ? "مستشفيات" : "Hospitals", icon: "cross.case.fill", palette: palette) {
+                                    performSearch(query: "Hospital")
+                                }
+                                filterChip(env.language == .arabic ? "بقالة" : "Grocery", icon: "cart.fill", palette: palette) {
+                                    performSearch(query: "Supermarket")
+                                }
+                                filterChip(env.language == .arabic ? "مطاعم" : "Food", icon: "fork.knife", palette: palette) {
+                                    performSearch(query: "Restaurant")
+                                }
+                                filterChip(env.language == .arabic ? "مساجد" : "Mosques", icon: "moon.stars.fill", palette: palette) {
+                                    performSearch(query: "Mosque")
+                                }
                             }
                         }
 
-                        // Live GPS Source + Speed pill
-                        HStack(spacing: 8) {
+                        // Floating Search Results Dropdown
+                        if !searchResults.isEmpty {
+                            ScrollView {
+                                VStack(spacing: 1) {
+                                    ForEach(Array(searchResults.prefix(6).enumerated()), id: \.offset) { _, item in
+                                        Button {
+                                            let dest = FavoriteDestination(
+                                                name: item.name ?? "Destination",
+                                                address: item.placemark.title ?? "",
+                                                latitude: item.placemark.coordinate.latitude,
+                                                longitude: item.placemark.coordinate.longitude
+                                            )
+                                            searchResults = []
+                                            env.selectedDestination = dest
+                                            calculateRoute(to: dest)
+                                        } label: {
+                                            HStack(spacing: 10) {
+                                                Image(systemName: "mappin").foregroundStyle(palette.accent)
+                                                VStack(alignment: .leading, spacing: 1) {
+                                                    Text(item.name ?? "Place")
+                                                        .font(.system(size: 13, weight: .semibold))
+                                                        .foregroundStyle(palette.primaryText)
+                                                    Text(item.placemark.title ?? "")
+                                                        .font(.system(size: 10))
+                                                        .foregroundStyle(palette.secondaryText)
+                                                        .lineLimit(1)
+                                                }
+                                                Spacer()
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 9)
+                                        }
+                                        .buttonStyle(.plain)
+                                        Rectangle().fill(palette.border.opacity(0.6)).frame(height: 0.5)
+                                    }
+                                }
+                            }
+                            .frame(maxHeight: 240)
+                            .background(machinedPanel(palette: palette, radius: 10))
+                        }
+
+                        if let routeError {
+                            Text(routeError)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(machinedPanel(palette: palette, radius: 8))
+                        }
+                    }
+                    .frame(maxWidth: 420)
+
+                    Spacer()
+
+                    // Active Turn-by-Turn Instrument Banner (Top-Right when navigating)
+                    if let route = activeRoute {
+                        let validSteps = route.steps.filter { !$0.instructions.isEmpty }
+                        let currentStep = validSteps.indices.contains(activeStepIndex) ? validSteps[activeStepIndex] : nil
+                        HStack(spacing: 12) {
+                            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(palette.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(currentStep?.instructions ?? (env.selectedDestination?.name ?? "Route"))
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(palette.primaryText)
+                                    .lineLimit(2)
+                                HStack(spacing: 10) {
+                                    Text(String(format: "%.1f km", route.distance / 1000))
+                                    Text("\(Int((route.expectedTravelTime / 60).rounded())) min")
+                                }
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(palette.accent)
+                            }
+                            Button { voiceGuidanceEnabled.toggle() } label: {
+                                Image(systemName: voiceGuidanceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(palette.primaryText)
+                                    .frame(width: 34, height: 34)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(palette.surfaceElevated))
+                            }
+                            .buttonStyle(.plain)
+                            Button {
+                                synthesizer.stopSpeaking(at: .immediate)
+                                activeRoute = nil
+                                isNavigating3D = false
+                                env.selectedDestination = nil
+                                activeStepIndex = 0
+                                lastSpokenStepIndex = -1
+                            } label: {
+                                Text(env.language == .arabic ? "إنهاء" : "END")
+                                    .font(.system(size: 11, weight: .black))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(palette.accent))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: 420)
+                        .background(machinedPanel(palette: palette, radius: 10))
+                    }
+                }
+
+                Spacer()
+
+                // Bottom Row: Monumental Speedometer (Left) + Machined Map Controls (Right)
+                HStack(alignment: .bottom) {
+                    // Swiss Typographic Speedometer (No heavy box)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(Int(env.location.currentSpeedKMH.rounded()))")
+                                .font(.system(size: 74, weight: .thin, design: .default))
+                                .monospacedDigit()
+                                .foregroundStyle(mapStyle == .daylight ? Color.black : Color.white)
+                                .shadow(color: .black.opacity(mapStyle == .daylight ? 0.1 : 0.7), radius: 8, x: 0, y: 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(l10n.kmhUnit.uppercased())
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(palette.accent)
+                                Text(String(format: "%@ %03.0f°", cardinal(env.location.headingDegrees), env.location.headingDegrees))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(mapStyle == .daylight ? Color.black.opacity(0.7) : Color.white.opacity(0.75))
+                            }
+                        }
+                        HStack(spacing: 6) {
                             Circle()
                                 .fill(env.location.source == .unavailable ? Color.orange : Color.green)
-                                .frame(width: 8, height: 8)
-                            Text(env.location.sourceLabel)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.secondaryText)
-                            Spacer()
-                            Text("\(Int(env.location.currentSpeedKMH.rounded())) \(l10n.kmhUnit)")
-                                .font(.system(size: 14, weight: .black, design: .monospaced))
-                                .foregroundStyle(palette.primaryText)
+                                .frame(width: 6, height: 6)
+                            Text(env.linkServer.connectedPeerName != nil ? env.linkServer.activeTransportLabel : env.location.sourceLabel)
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(mapStyle == .daylight ? Color.black.opacity(0.8) : Color.white.opacity(0.8))
                         }
-
-                        if env.location.source == .unavailable {
-                            Text(env.language == .arabic
-                                 ? "افتح ALTIMA Link على الآيفون لتشغيل الخريطة الحية بالوقت الفعلي — أو اضغط مطولاً على الخريطة لتحديد وجهة."
-                                 : "Open ALTIMA Link on iPhone for live moving GPS — or long-press the map to drop a pin.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(machinedPanel(palette: palette, radius: 6))
                     }
-                }
 
-                if let routeError {
-                    Text(routeError)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.orange)
-                        .padding(.horizontal, 6)
-                }
+                    Spacer()
 
-                // Search results or favorites
-                ScrollView {
-                    VStack(spacing: 8) {
-                        if !searchResults.isEmpty {
-                            ForEach(Array(searchResults.enumerated()), id: \.offset) { _, item in
-                                Button {
-                                    let dest = FavoriteDestination(
-                                        name: item.name ?? "Destination",
-                                        address: item.placemark.title ?? "",
-                                        latitude: item.placemark.coordinate.latitude,
-                                        longitude: item.placemark.coordinate.longitude
+                    // Bottom-Right Machined Switch Stack + Quick Jump Pills
+                    VStack(alignment: .trailing, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Button {
+                                isFollowingUser = true
+                                isNavigating3D.toggle()
+                            } label: {
+                                Text(isNavigating3D ? "3D" : "2D")
+                                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                                    .foregroundStyle(isNavigating3D ? .white : palette.primaryText)
+                                    .frame(width: 44, height: 40)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(isNavigating3D ? palette.accent : palette.surface.opacity(0.92))
+                                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border, lineWidth: 1))
                                     )
-                                    env.selectedDestination = dest
-                                    calculateRoute(to: dest)
-                                } label: {
-                                    OEMCard(palette: palette, padding: 12, cornerRadius: 12) {
-                                        HStack {
-                                            Image(systemName: "mappin.circle.fill").foregroundStyle(palette.accent)
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(item.name ?? "Unknown")
-                                                    .font(.system(size: 14, weight: .semibold))
-                                                    .foregroundStyle(palette.primaryText)
-                                                Text(item.placemark.title ?? "")
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(palette.secondaryText)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-                                                .foregroundStyle(palette.accent)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
                             }
-                        } else {
-                            ForEach(env.library.favorites) { fav in
-                                Button {
-                                    env.selectedDestination = fav
-                                    calculateRoute(to: fav)
-                                } label: {
-                                    OEMCard(palette: palette, padding: 12, cornerRadius: 12) {
-                                        HStack {
-                                            Image(systemName: fav.iconName).foregroundStyle(palette.accent)
-                                            VStack(alignment: .leading) {
-                                                Text(fav.name)
-                                                    .font(.system(size: 14, weight: .semibold))
-                                                    .foregroundStyle(palette.primaryText)
-                                                Text(fav.address)
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(palette.secondaryText)
-                                            }
-                                            Spacer()
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
+                            .buttonStyle(.plain)
+
+                            Button {
+                                mapStyle = mapStyle.next
+                            } label: {
+                                Image(systemName: mapStyle.iconName)
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(palette.primaryText)
+                                    .frame(width: 44, height: 40)
+                                    .background(machinedPanel(palette: palette, radius: 10))
                             }
-                        }
-                    }
-                }
+                            .buttonStyle(.plain)
 
-                // Collapsed optional external launchers (stay in-app by default!)
-                DisclosureGroup(
-                    env.language == .arabic ? "تطبيقات خرائط خارجية (اختياري)" : "External Map Apps (Optional)",
-                    isExpanded: $showExternalApps
-                ) {
-                    HStack(spacing: 8) {
-                        navAppButton("Google", url: googleMapsURL(), fallback: "https://maps.google.com", palette: palette)
-                        navAppButton("Waze", url: wazeURL(), fallback: "https://waze.com/ul", palette: palette)
-                        navAppButton("Apple", url: appleMapsURL(), fallback: "https://maps.apple.com", palette: palette)
-                    }
-                    .padding(.top, 6)
-                }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(palette.secondaryText)
-            }
-            .frame(width: 330)
-
-            // Main Live 3D MapKit View with CarPlay-style Turn Banner Overlay
-            ZStack(alignment: .top) {
-                DarkMapKitView(
-                    coordinate: env.location.currentCoordinate,
-                    headingDegrees: env.location.headingDegrees,
-                    destination: env.selectedDestination,
-                    route: activeRoute,
-                    followUser: activeRoute == nil || isNavigating3D,
-                    isNavigating3D: isNavigating3D,
-                    isInteractive: true,
-                    onLongPressCoordinate: { coord in
-                        let dest = FavoriteDestination(
-                            name: env.language == .arabic ? "موقع محدد على الخريطة" : "Pinned Location",
-                            address: String(format: "%.4f, %.4f", coord.latitude, coord.longitude),
-                            latitude: coord.latitude,
-                            longitude: coord.longitude
-                        )
-                        env.selectedDestination = dest
-                        calculateRoute(to: dest)
-                    }
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.border, lineWidth: 1))
-
-                // CarPlay-Style Live Turn-by-Turn Banner
-                if let route = activeRoute {
-                    let validSteps = route.steps.filter { !$0.instructions.isEmpty }
-                    let currentStep = validSteps.indices.contains(activeStepIndex) ? validSteps[activeStepIndex] : nil
-                    HStack(spacing: 14) {
-                        Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(palette.accent)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(currentStep?.instructions ?? (env.selectedDestination?.name ?? "Navigating"))
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                            HStack(spacing: 12) {
-                                Text(String(format: "%.1f km", route.distance / 1000))
-                                Text("\(Int((route.expectedTravelTime / 60).rounded())) min")
-                                if let step = currentStep, step.distance > 0 {
-                                    Text(String(format: "• %.0f m", step.distance))
-                                }
+                            Button {
+                                isFollowingUser = true
+                            } label: {
+                                Image(systemName: isFollowingUser ? "location.fill" : "location")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(isFollowingUser ? palette.accent : .white)
+                                    .frame(width: 44, height: 40)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(isFollowingUser ? palette.surface.opacity(0.92) : palette.accent)
+                                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border, lineWidth: 1))
+                                    )
                             }
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(Color(white: 0.8))
+                            .buttonStyle(.plain)
                         }
-                        Spacer()
-                        Button {
-                            voiceGuidanceEnabled.toggle()
-                        } label: {
-                            Image(systemName: voiceGuidanceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(Circle().fill(Color.white.opacity(0.16)))
-                        }
-                        Button {
-                            isNavigating3D.toggle()
-                        } label: {
-                            Text(isNavigating3D ? "3D" : "2D")
-                                .font(.system(size: 12, weight: .black))
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(Circle().fill(isNavigating3D ? palette.accent : Color.white.opacity(0.16)))
-                        }
-                        Button {
-                            synthesizer.stopSpeaking(at: .immediate)
-                            activeRoute = nil
-                            isNavigating3D = false
-                            env.selectedDestination = nil
-                            activeStepIndex = 0
-                            lastSpokenStepIndex = -1
-                        } label: {
-                            Text(env.language == .arabic ? "إنهاء" : "End")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .background(Capsule().fill(Color.red.opacity(0.85)))
+
+                        // Compact Pinned Zyryn & In-App YouTube Jump Pills
+                        HStack(spacing: 6) {
+                            Button {
+                                if env.parkedConfirmed {
+                                    env.openExternalURL(primary: "zyryn://", fallback: "https://apps.apple.com/app/id6789322932")
+                                } else {
+                                    env.preferredCinemaTab = 1
+                                    env.activeSection = .cinema
+                                }
+                            } label: {
+                                Label("ZYRYN", systemImage: "play.tv.fill")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(RoundedRectangle(cornerRadius: 8).fill(palette.accent))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                env.openInAppYouTube()
+                            } label: {
+                                Label("YOUTUBE", systemImage: "play.rectangle.fill")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(palette.primaryText)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 32)
+                                    .background(machinedPanel(palette: palette, radius: 8))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color(red: 15 / 255, green: 18 / 255, blue: 24 / 255).opacity(0.94))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(palette.border, lineWidth: 1))
-                    )
-                    .padding(14)
                 }
             }
+            .padding(14)
         }
-        .padding(16)
         .onChange(of: env.selectedDestination) { _, newDest in
             if let newDest { calculateRoute(to: newDest) }
         }
@@ -458,34 +770,36 @@ public struct NavigationDriveView: View {
         }
     }
 
-    private func poiChip(_ title: String, query: String, icon: String, palette: AltimaPalette) -> some View {
-        Button {
-            searchQuery = query
-            performSearch(query: query)
-        } label: {
-            Label(title, systemImage: icon)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(palette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(palette.surfaceElevated))
-                .overlay(Capsule().strokeBorder(palette.border, lineWidth: 1))
+    private func machinedPanel(palette: AltimaPalette, radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(palette.surface.opacity(0.92))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: 1)
+            )
+    }
+
+    private func filterChip(_ title: String, icon: String, palette: AltimaPalette, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(palette.accent)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(machinedPanel(palette: palette, radius: 8))
         }
         .buttonStyle(.plain)
     }
 
-    private func navAppButton(_ title: String, url: String, fallback: String, palette: AltimaPalette) -> some View {
-        Button {
-            env.openExternalURL(primary: url, fallback: fallback)
-        } label: {
-            Text(title)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(palette.primaryText)
-                .frame(maxWidth: .infinity, minHeight: 36)
-                .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
+    private func cardinal(_ degrees: Double) -> String {
+        let dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        let idx = Int(((degrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) + 22.5) / 45.0) % 8
+        return dirs[idx]
     }
 
     private func performSearch(query: String) {
@@ -495,7 +809,7 @@ public struct NavigationDriveView: View {
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = trimmed
         if let coord = env.location.currentCoordinate {
-            req.region = MKCoordinateRegion(center: coord, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
+            req.region = MKCoordinateRegion(center: coord, latitudinalMeters: 40_000, longitudinalMeters: 40_000)
         }
         MKLocalSearch(request: req).start { response, error in
             Task { @MainActor in
@@ -513,8 +827,8 @@ public struct NavigationDriveView: View {
         let destCoord = CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)
         guard let origin = env.location.currentCoordinate else {
             routeError = env.language == .arabic
-                ? "بانتظار إشارة GPS (افتح ALTIMA Link على الآيفون) لحساب المسار والتوجيه الصوتي."
-                : "Waiting for GPS (open ALTIMA Link on iPhone) to compute route & voice guidance."
+                ? "بانتظار GPS من ALTIMA Link لحساب المسار."
+                : "Waiting for GPS from ALTIMA Link to compute route."
             return
         }
         let request = MKDirections.Request()
@@ -531,6 +845,7 @@ public struct NavigationDriveView: View {
                 activeRoute = route
                 activeStepIndex = 0
                 lastSpokenStepIndex = -1
+                isFollowingUser = true
                 isNavigating3D = true
                 speakCurrentStep()
             }
@@ -542,8 +857,7 @@ public struct NavigationDriveView: View {
         let validSteps = route.steps.filter { !$0.instructions.isEmpty }
         guard activeStepIndex + 1 < validSteps.count else { return }
         let nextStep = validSteps[activeStepIndex + 1]
-        let count = nextStep.polyline.pointCount
-        guard count > 0 else { return }
+        guard nextStep.polyline.pointCount > 0 else { return }
         let stepCoord = nextStep.polyline.points()[0].coordinate
         let dist = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
             .distance(from: CLLocation(latitude: stepCoord.latitude, longitude: stepCoord.longitude))
@@ -564,26 +878,5 @@ public struct NavigationDriveView: View {
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         synthesizer.stopSpeaking(at: .word)
         synthesizer.speak(utterance)
-    }
-
-    private func googleMapsURL() -> String {
-        if let d = env.selectedDestination {
-            return "comgooglemaps://?daddr=\(d.latitude),\(d.longitude)&directionsmode=driving"
-        }
-        return "comgooglemaps://"
-    }
-
-    private func wazeURL() -> String {
-        if let d = env.selectedDestination {
-            return "waze://?ll=\(d.latitude),\(d.longitude)&navigate=yes"
-        }
-        return "waze://"
-    }
-
-    private func appleMapsURL() -> String {
-        if let d = env.selectedDestination {
-            return "maps://?daddr=\(d.latitude),\(d.longitude)"
-        }
-        return "maps://"
     }
 }

@@ -16,10 +16,13 @@ final class AltimaLinkProtocolTests: XCTestCase {
             )
         )
 
+        let msg4 = AltimaLinkMessage.heading(142.5)
+
         var stream = Data()
         stream.append(try AltimaLinkFraming.encode(msg1))
         stream.append(try AltimaLinkFraming.encode(msg2))
         stream.append(try AltimaLinkFraming.encode(msg3))
+        stream.append(try AltimaLinkFraming.encode(msg4))
 
         var buffer = AltimaLinkFrameBuffer()
         var decoded: [AltimaLinkMessage] = []
@@ -28,9 +31,10 @@ final class AltimaLinkProtocolTests: XCTestCase {
             buffer.append(stream[idx..<end])
             decoded.append(contentsOf: try buffer.drainMessages())
         }
-        XCTAssertEqual(decoded.count, 3)
+        XCTAssertEqual(decoded.count, 4)
         XCTAssertEqual(decoded[0], msg1)
         XCTAssertEqual(decoded[1], msg2)
+        XCTAssertEqual(decoded[3], msg4)
     }
 
     func testOversizedFrameThrows() {

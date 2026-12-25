@@ -11,8 +11,8 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     ENABLE_BITCODE: NO
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
 
 targets:
   ALTIMAOS:
@@ -35,8 +35,8 @@ targets:
       path: ALTIMAOS/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA OS
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: false
         UILaunchScreen:
@@ -55,6 +55,8 @@ targets:
         NSLocalNetworkUsageDescription: "ALTIMA OS uses the local network to pair with ALTIMA Link on your iPhone and enable optional PIN-protected Wi-Fi Drop movie transfers."
         NSBonjourServices:
           - _altimalink._tcp
+          - _altima-link._tcp
+          - _altima-link._udp
           - _airplay._tcp
         NSBluetoothAlwaysUsageDescription: "ALTIMA OS inspects Bluetooth BLE availability for diagnostics and remote accessory awareness."
         NSLocationWhenInUseUsageDescription: "ALTIMA OS uses location for live maps, speedometer, and trip metrics when local GPS is available."
@@ -90,8 +92,8 @@ targets:
       path: ALTIMALink/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA Link
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: ""
@@ -103,6 +105,8 @@ targets:
         NSLocalNetworkUsageDescription: "ALTIMA Link discovers and connects to ALTIMA OS on your iPad over local Wi-Fi or Personal Hotspot."
         NSBonjourServices:
           - _altimalink._tcp
+          - _altima-link._tcp
+          - _altima-link._udp
         NSLocationWhenInUseUsageDescription: "ALTIMA Link sends live GPS coordinates, speed, and heading to your iPad running ALTIMA OS."
 
   ALTIMAOSTests:

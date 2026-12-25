@@ -95,11 +95,33 @@ public struct SettingsView: View {
                     }
                 }
 
+                // Bluetooth Remote & Shortcuts Tester
+                OEMCard(palette: palette) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Bluetooth Remote & Keyboard Shortcuts")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(palette.primaryText)
+                            Text("Test paired media remotes or view in-app keyboard shortcuts.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.secondaryText)
+                        }
+                        Spacer()
+                        Button("Open Tester") { env.activeSection = .remote }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border, lineWidth: 1))
+                    }
+                }
+
                 // About & Reset
                 OEMCard(palette: palette) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("ALTIMA OS v0.1.0").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
+                            Text("ALTIMA OS v0.3.0").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
                             Text("Independent open-source project. Not affiliated with Nissan or Apple.")
                                 .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
                         }

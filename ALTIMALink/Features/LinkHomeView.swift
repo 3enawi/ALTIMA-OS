@@ -31,7 +31,10 @@ public struct LinkHomeView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             gps.onTelemetry = { payload in
-                client.send(.telemetry(payload))
+                client.send(.telemetry(payload), reliable: false)
+            }
+            gps.onHeading = { deg in
+                client.send(.heading(deg), reliable: false)
             }
             client.startDiscovery()
         }
@@ -61,7 +64,7 @@ public struct LinkHomeView: View {
                                     .foregroundStyle(.orange)
                             }
                         }
-                        Text("State: \(client.stateMachine.currentState.rawValue)")
+                        Text("Transport: \(client.activeTransportLabel) · State: \(client.stateMachine.currentState.rawValue)")
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
@@ -81,7 +84,7 @@ public struct LinkHomeView: View {
                             .labelsHidden()
                         }
                         HStack {
-                            Text(String(format: "%.1f km/h", gps.lastSpeedKMH)).font(.title3.bold().monospacedDigit())
+                            Text(String(format: "%.1f km/h · %.0f°", gps.lastSpeedKMH, gps.lastHeadingDegrees)).font(.title3.bold().monospacedDigit())
                             Spacer()
                             Text(String(format: "±%.0f m · %d fixes", gps.lastAccuracyMeters, gps.sentFixCount))
                                 .font(.caption.monospaced())

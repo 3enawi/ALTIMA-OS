@@ -1,3 +1,4 @@
+import Combine
 import CoreLocation
 import CoreMotion
 import Foundation
@@ -39,6 +40,8 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
     private var baselineY: Double = 0
 
     public var sourceLabel: String { source.rawValue }
+    /// Direct 15–20 Hz pose stream consumed by DarkMapKitView's CADisplayLink without forcing SwiftUI redraws.
+    public let livePoseSubject = PassthroughSubject<LiveVehiclePose, Never>()
 
     private let locationManager = CLLocationManager()
     private let motionManager = CMMotionManager()
@@ -78,13 +81,41 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
         source = .iphoneBridge
         let coord = CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)
         let speedKMH = max(0, payload.speedMPS * 3.6)
+        let activeHeading = payload.courseDegrees >= 0 ? payload.courseDegrees : headingDegrees
+        livePoseSubject.send(
+            LiveVehiclePose(
+                latitude: payload.latitude,
+                longitude: payload.longitude,
+                speedMPS: max(0, payload.speedMPS),
+                headingDegrees: activeHeading,
+                timestamp: payload.timestamp
+            )
+        )
         updateNavigationMetrics(
             coordinate: coord,
             speedKMH: speedKMH,
-            course: payload.courseDegrees >= 0 ? payload.courseDegrees : headingDegrees,
+            course: activeHeading,
             altitude: payload.altitudeMeters,
             accuracy: payload.horizontalAccuracy
         )
+    }
+
+    public func ingestPhoneHeading(_ degrees: Double) {
+        let normalized = degrees.truncatingRemainder(dividingBy: 360)
+        let cleanHeading = normalized < 0 ? normalized + 360 : normalized
+        headingDegrees = cleanHeading
+        lastIPhoneFixDate = Date()
+        if let coord = currentCoordinate {
+            livePoseSubject.send(
+                LiveVehiclePose(
+                    latitude: coord.latitude,
+                    longitude: coord.longitude,
+                    speedMPS: max(0, currentSpeedKMH / 3.6),
+                    headingDegrees: cleanHeading,
+                    timestamp: Date()
+                )
+            )
+        }
     }
 
     private func updateNavigationMetrics(
@@ -201,10 +232,20 @@ extension LocationAndMotionEngine: CLLocationManagerDelegate {
                 return
             }
             self.source = .ipadLocal
+            let activeHeading = latest.course >= 0 ? latest.course : self.headingDegrees
+            self.livePoseSubject.send(
+                LiveVehiclePose(
+                    latitude: latest.coordinate.latitude,
+                    longitude: latest.coordinate.longitude,
+                    speedMPS: max(0, latest.speed),
+                    headingDegrees: activeHeading,
+                    timestamp: latest.timestamp
+                )
+            )
             self.updateNavigationMetrics(
                 coordinate: latest.coordinate,
                 speedKMH: max(0, latest.speed * 3.6),
-                course: latest.course,
+                course: activeHeading,
                 altitude: latest.altitude,
                 accuracy: latest.horizontalAccuracy
             )
@@ -219,6 +260,17 @@ extension LocationAndMotionEngine: CLLocationManagerDelegate {
                 return
             }
             self.headingDegrees = heading
+            if let coord = self.currentCoordinate {
+                self.livePoseSubject.send(
+                    LiveVehiclePose(
+                        latitude: coord.latitude,
+                        longitude: coord.longitude,
+                        speedMPS: max(0, self.currentSpeedKMH / 3.6),
+                        headingDegrees: heading,
+                        timestamp: Date()
+                    )
+                )
+            }
         }
     }
 }

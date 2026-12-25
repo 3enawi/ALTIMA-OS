@@ -1,59 +1,68 @@
 import SwiftUI
 
+/// Machined 62pt Full-Width Bottom Horizontal Switchgear Rail (frees 100% of 1080pt iPad width).
 public struct PersistentDockView: View {
     @Binding var selectedSection: AppSection
     let palette: AltimaPalette
     let l10n: L10n
 
-    private let primarySections: [AppSection] = [
-        .home, .navigation, .performance, .cinema, .music, .connections, .remote
-    ]
-    private let bottomSections: [AppSection] = [
-        .diagnostics, .settings
+    private let railSections: [AppSection] = [
+        .home, .cinema, .music, .performance, .connections, .diagnostics, .settings
     ]
 
     public var body: some View {
-        VStack(spacing: 8) {
-            ForEach(primarySections) { section in
-                dockButton(for: section)
-            }
-            Spacer()
-            ForEach(bottomSections) { section in
-                dockButton(for: section)
+        HStack(spacing: 0) {
+            ForEach(railSections) { section in
+                railButton(for: section)
             }
         }
-        .padding(.vertical, 14)
-        .frame(width: 78)
+        .frame(height: 62)
+        .frame(maxWidth: .infinity)
         .background(palette.surface)
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(palette.border).frame(width: 1)
+        .overlay(alignment: .top) {
+            Rectangle().fill(palette.border).frame(height: 0.75)
         }
     }
 
-    private func dockButton(for section: AppSection) -> some View {
-        let isActive = selectedSection == section
+    private func railButton(for section: AppSection) -> some View {
+        let isActive = selectedSection == section || (section == .home && selectedSection == .navigation)
         return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            withAnimation(.easeInOut(duration: 0.14)) {
                 selectedSection = section
             }
         } label: {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isActive ? palette.surfaceElevated : Color.clear)
-                    .frame(width: 58, height: 54)
-                if isActive {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(palette.accent)
-                        .frame(width: 3.5, height: 28)
-                        .offset(x: -7)
-                }
-                Image(systemName: section.iconName)
-                    .font(.system(size: 21, weight: isActive ? .bold : .medium))
+            VStack(spacing: 4) {
+                Rectangle()
+                    .fill(isActive ? palette.accent : Color.clear)
+                    .frame(width: 28, height: 2)
+                Spacer(minLength: 2)
+                Image(systemName: section == .home ? "map.fill" : section.iconName)
+                    .font(.system(size: 18, weight: isActive ? .bold : .medium))
                     .foregroundStyle(isActive ? palette.primaryText : palette.secondaryText)
-                    .frame(width: 58, height: 54)
+                Text(shortLabel(for: section))
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .tracking(0.6)
+                    .foregroundStyle(isActive ? palette.primaryText : palette.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(l10n.label(for: section))
+    }
+
+    private func shortLabel(for section: AppSection) -> String {
+        switch section {
+        case .home: return l10n.lang == .arabic ? "الخريطة" : "MAP"
+        case .cinema: return l10n.lang == .arabic ? "سينما" : "CINEMA"
+        case .music: return l10n.lang == .arabic ? "صوت" : "AUDIO"
+        case .performance: return l10n.lang == .arabic ? "HUD" : "HUD"
+        case .connections: return l10n.lang == .arabic ? "الربط" : "LINK"
+        case .diagnostics: return l10n.lang == .arabic ? "تشخيص" : "DIAG"
+        case .settings: return l10n.lang == .arabic ? "إعدادات" : "SETUP"
+        default: return l10n.label(for: section).uppercased()
+        }
     }
 }

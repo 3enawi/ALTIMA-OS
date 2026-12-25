@@ -2,9 +2,29 @@ import Foundation
 
 public enum AltimaLinkConstants {
     public static let serviceType = "_altimalink._tcp"
+    public static let multipeerServiceType = "altima-link"
     public static let defaultPort: UInt16 = 47_821
-    public static let protocolVersion = 1
+    public static let hotspotDirectPort: UInt16 = 47_822
+    public static let hotspotGatewayIP = "172.20.10.1"
+    public static let protocolVersion = 2
     public static let maxFrameBytes = 1_048_576 // 1 MiB strict safety cap
+}
+
+/// High-frequency pose pushed directly to the 60 FPS CADisplayLink map renderer without SwiftUI redraws.
+public struct LiveVehiclePose: Equatable {
+    public let latitude: Double
+    public let longitude: Double
+    public let speedMPS: Double
+    public let headingDegrees: Double
+    public let timestamp: Date
+
+    public init(latitude: Double, longitude: Double, speedMPS: Double, headingDegrees: Double, timestamp: Date = Date()) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.speedMPS = speedMPS
+        self.headingDegrees = headingDegrees
+        self.timestamp = timestamp
+    }
 }
 
 public enum AltimaLinkFramingError: Error, Equatable, CustomStringConvertible {
@@ -265,6 +285,7 @@ public enum AltimaLinkMessage: Codable, Equatable {
     case ping(Date)
     case pong(Date)
     case telemetry(TelemetryPayload)
+    case heading(Double)
     case destination(DestinationPayload)
     case castURL(CastURLPayload)
     case remoteCommand(CinemaRemoteCommand)
@@ -275,6 +296,7 @@ public enum AltimaLinkMessage: Codable, Equatable {
         case hello
         case timestamp
         case telemetry
+        case headingDegrees
         case destination
         case castURL
         case remoteCommand
@@ -282,7 +304,7 @@ public enum AltimaLinkMessage: Codable, Equatable {
     }
 
     private enum MessageType: String, Codable {
-        case hello, ping, pong, telemetry, destination, castURL, remoteCommand, playbackStatus
+        case hello, ping, pong, telemetry, heading, destination, castURL, remoteCommand, playbackStatus
     }
 
     public init(from decoder: Decoder) throws {
@@ -297,6 +319,8 @@ public enum AltimaLinkMessage: Codable, Equatable {
             self = .pong(try container.decode(Date.self, forKey: .timestamp))
         case .telemetry:
             self = .telemetry(try container.decode(TelemetryPayload.self, forKey: .telemetry))
+        case .heading:
+            self = .heading(try container.decode(Double.self, forKey: .headingDegrees))
         case .destination:
             self = .destination(try container.decode(DestinationPayload.self, forKey: .destination))
         case .castURL:
@@ -323,6 +347,9 @@ public enum AltimaLinkMessage: Codable, Equatable {
         case let .telemetry(payload):
             try container.encode(MessageType.telemetry, forKey: .type)
             try container.encode(payload, forKey: .telemetry)
+        case let .heading(deg):
+            try container.encode(MessageType.heading, forKey: .type)
+            try container.encode(deg, forKey: .headingDegrees)
         case let .destination(payload):
             try container.encode(MessageType.destination, forKey: .type)
             try container.encode(payload, forKey: .destination)

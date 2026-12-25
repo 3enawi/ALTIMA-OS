@@ -1,4 +1,5 @@
 import Combine
+import CoreLocation
 import Foundation
 import SwiftUI
 
@@ -11,6 +12,7 @@ public final class AppEnvironment: ObservableObject {
     public let linkServer: AltimaLinkServer
     public let wifiDrop: WiFiDropServer
     public let location: LocationAndMotionEngine
+    public let weather: WeatherService
     public let audio: AudioEngineService
     public let library: CinemaLibraryStore
     public let voice: VoiceCommandService
@@ -56,6 +58,7 @@ public final class AppEnvironment: ObservableObject {
         self.linkServer = AltimaLinkServer(logger: log)
         self.wifiDrop = WiFiDropServer(logger: log)
         self.location = LocationAndMotionEngine(logger: log)
+        self.weather = WeatherService()
         self.audio = AudioEngineService(logger: log)
         self.library = CinemaLibraryStore(logger: log)
         self.voice = VoiceCommandService(logger: log)
@@ -69,7 +72,7 @@ public final class AppEnvironment: ObservableObject {
         self.appearanceMode = AltimaAppearanceMode(rawValue: savedMode ?? "Night") ?? .night
 
         let savedAccent = UserDefaults.standard.string(forKey: "altima.accent")
-        self.accentPreset = AltimaAccentPreset(rawValue: savedAccent ?? "Nismo Crimson") ?? .nismoCrimson
+        self.accentPreset = AltimaAccentPreset(rawValue: savedAccent ?? "Nismo Vermilion") ?? .nismoCrimson
 
         self.dimLevel = UserDefaults.standard.double(forKey: "altima.dimLevel")
 
@@ -85,6 +88,7 @@ public final class AppEnvironment: ObservableObject {
             linkServer.objectWillChange,
             wifiDrop.objectWillChange,
             location.objectWillChange,
+            weather.objectWillChange,
             audio.objectWillChange,
             library.objectWillChange,
             voice.objectWillChange,
@@ -98,11 +102,22 @@ public final class AppEnvironment: ObservableObject {
             .store(in: &cancellables)
         }
 
+        network.$primaryIPv4
+            .sink { [weak self] ip in
+                self?.linkServer.connectToHotspotHostIfNeeded(localIPv4: ip)
+            }
+            .store(in: &cancellables)
+
         wifiDrop.onFileUploaded = { [weak self] _ in
             self?.library.rescan()
         }
         linkServer.onTelemetry = { [weak self] payload in
-            self?.location.ingestPhoneTelemetry(payload)
+            guard let self else { return }
+            self.location.ingestPhoneTelemetry(payload)
+            self.weather.updateIfNeeded(for: CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude))
+        }
+        linkServer.onHeading = { [weak self] degrees in
+            self?.location.ingestPhoneHeading(degrees)
         }
         linkServer.onDestination = { [weak self] payload in
             guard let self else { return }
@@ -142,19 +157,24 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS v0.2.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.3.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()
         network.startBrowsing()
+        linkServer.connectToHotspotHostIfNeeded(localIPv4: network.primaryIPv4)
     }
 
     public func handleAppBecameActive() {
         linkServer.ensureRunning()
         network.refreshInterfaces()
         network.startBrowsing()
+        linkServer.connectToHotspotHostIfNeeded(localIPv4: network.primaryIPv4)
         audio.refreshRoute()
         health.refresh()
+        if let coord = location.currentCoordinate {
+            weather.updateIfNeeded(for: coord)
+        }
     }
 
     public func openInAppYouTube() {

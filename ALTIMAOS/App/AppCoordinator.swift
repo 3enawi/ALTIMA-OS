@@ -12,40 +12,36 @@ public struct AppCoordinatorView: View {
         ZStack {
             palette.background.ignoresSafeArea()
 
-            HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                TopStatusBarView(env: env, palette: palette, l10n: l10n)
+
+                Group {
+                    switch env.activeSection {
+                    case .home, .navigation:
+                        NavigationDriveView()
+                    case .performance:
+                        PerformanceHUDView()
+                    case .cinema:
+                        ParkedCinemaView()
+                    case .music:
+                        MusicAndAudioView()
+                    case .connections:
+                        ConnectionsView()
+                    case .remote:
+                        RemoteControlView()
+                    case .diagnostics:
+                        DiagnosticsCenterView()
+                    case .settings:
+                        SettingsView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
                 PersistentDockView(
                     selectedSection: $env.activeSection,
                     palette: palette,
                     l10n: l10n
                 )
-
-                VStack(spacing: 0) {
-                    TopStatusBarView(env: env, palette: palette, l10n: l10n)
-
-                    Group {
-                        switch env.activeSection {
-                        case .home:
-                            HomeDashboardView()
-                        case .navigation:
-                            NavigationDriveView()
-                        case .performance:
-                            PerformanceHUDView()
-                        case .cinema:
-                            ParkedCinemaView()
-                        case .music:
-                            MusicAndAudioView()
-                        case .connections:
-                            ConnectionsView()
-                        case .remote:
-                            RemoteControlView()
-                        case .diagnostics:
-                            DiagnosticsCenterView()
-                        case .settings:
-                            SettingsView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
             }
             .environment(\.layoutDirection, env.language.isRTL ? .rightToLeft : .leftToRight)
 
@@ -67,8 +63,8 @@ public struct AppCoordinatorView: View {
         }
         .task {
             env.bootServices()
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            withAnimation(.easeOut(duration: 0.35)) {
+            try? await Task.sleep(nanoseconds: 750_000_000)
+            withAnimation(.easeOut(duration: 0.3)) {
                 showingSplash = false
             }
         }

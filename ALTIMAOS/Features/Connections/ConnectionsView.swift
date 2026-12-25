@@ -35,12 +35,16 @@ public struct ConnectionsView: View {
                             .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
                         }
 
-                        HStack(spacing: 18) {
+                        HStack(spacing: 12) {
+                            infoChip("Transport", env.linkServer.activeTransportLabel, palette: palette)
                             infoChip("State", env.linkServer.stateMachine.currentState.rawValue, palette: palette)
                             infoChip("iPad IP", env.network.primaryIPv4 ?? "Unavailable", palette: palette)
-                            infoChip("Peer", env.linkServer.connectedPeerName ?? "Waiting for iPhone", palette: palette)
+                            infoChip("Peer", env.linkServer.connectedPeerName ?? "Searching...", palette: palette)
                             infoChip("Packets", "\(env.linkServer.receivedPacketCount)", palette: palette)
                         }
+                        Text("Layers: 1) Multipeer P2P (Hotspot & Offline Ready) · 2) Hotspot Direct (172.20.10.1:47822) · 3) LAN Bonjour (_altimalink._tcp)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.secondaryText)
                     }
                 }
 

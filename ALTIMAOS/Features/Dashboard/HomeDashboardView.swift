@@ -15,12 +15,14 @@ public struct HomeDashboardView: View {
                     // Hero Navigation Preview Card (~58% width)
                     ZStack(alignment: .bottomLeading) {
                         DarkMapKitView(
+                            locationEngine: env.location,
                             coordinate: env.location.currentCoordinate,
                             headingDegrees: env.location.headingDegrees,
                             destination: env.selectedDestination,
                             route: nil,
                             followUser: true,
                             isNavigating3D: false,
+                            mapStyle: .darkOEM,
                             isInteractive: false
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))

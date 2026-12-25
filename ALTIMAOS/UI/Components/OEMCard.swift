@@ -2,14 +2,14 @@ import SwiftUI
 
 public struct OEMCard<Content: View>: View {
     public let palette: AltimaPalette
-    public var padding: CGFloat = 18
-    public var cornerRadius: CGFloat = 18
+    public var padding: CGFloat = 14
+    public var cornerRadius: CGFloat = 12
     public let content: () -> Content
 
     public init(
         palette: AltimaPalette,
-        padding: CGFloat = 18,
-        cornerRadius: CGFloat = 18,
+        padding: CGFloat = 14,
+        cornerRadius: CGFloat = 12,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.palette = palette

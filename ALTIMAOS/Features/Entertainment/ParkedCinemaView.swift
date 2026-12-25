@@ -401,12 +401,14 @@ public struct ParkedCinemaView: View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 DarkMapKitView(
+                    locationEngine: env.location,
                     coordinate: env.location.currentCoordinate,
                     headingDegrees: env.location.headingDegrees,
                     destination: env.selectedDestination,
                     route: nil,
                     followUser: true,
                     isNavigating3D: false,
+                    mapStyle: .darkOEM,
                     isInteractive: true
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 16))
