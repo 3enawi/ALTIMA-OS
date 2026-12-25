@@ -35,6 +35,11 @@ public struct LinkHomeView: View {
             }
             client.startDiscovery()
         }
+        .onChange(of: client.connectedHostName) { _, newHost in
+            if newHost != nil && !gps.isBroadcasting && gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted {
+                gps.start()
+            }
+        }
     }
 
     private var connectTab: some View {

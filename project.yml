@@ -11,8 +11,8 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     ENABLE_BITCODE: NO
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
 
 targets:
   ALTIMAOS:
@@ -35,8 +35,8 @@ targets:
       path: ALTIMAOS/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA OS
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: false
         UILaunchScreen:
@@ -90,8 +90,8 @@ targets:
       path: ALTIMALink/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA Link
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: ""

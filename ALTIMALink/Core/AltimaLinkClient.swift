@@ -18,6 +18,7 @@ public final class AltimaLinkClient: ObservableObject {
 
     private var browser: NWBrowser?
     private var connection: NWConnection?
+    private var heartbeatTimer: Timer?
     private var frameBuffer = AltimaLinkFrameBuffer()
     private let queue = DispatchQueue(label: "com.altimaos.link-client")
 
@@ -92,6 +93,7 @@ public final class AltimaLinkClient: ObservableObject {
                     self.stateMachine.transition(to: .connected, reason: "Connected to \(label)")
                     self.connectedHostName = label
                     self.send(.hello(HelloPayload(deviceName: UIDevice.current.name, role: "iphone-companion")))
+                    self.startHeartbeat()
                     self.appendLog("Connected to \(label)")
                     self.receiveLoop(on: newConnection)
                 case let .failed(error):
@@ -109,11 +111,23 @@ public final class AltimaLinkClient: ObservableObject {
     }
 
     public func disconnect() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = nil
         connection?.cancel()
         connection = nil
         connectedHostName = nil
         frameBuffer.reset()
         stateMachine.transition(to: .disconnected, reason: "Disconnected")
+    }
+
+    private func startHeartbeat() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.connection != nil else { return }
+                self.send(.ping(Date()))
+            }
+        }
     }
 
     public func send(_ message: AltimaLinkMessage) {

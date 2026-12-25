@@ -26,6 +26,15 @@ public final class AltimaLinkServer: ObservableObject, SessionTransport {
         self.logger = logger
     }
 
+    public func ensureRunning() {
+        if !isRunning {
+            logger.info("AltimaLink", "Recovering listener after background suspension.")
+            listener?.cancel()
+            listener = nil
+            start()
+        }
+    }
+
     public func start() {
         guard !isRunning else { return }
         stateMachine.transition(to: .initializing, reason: "Starting ALTIMA Link TCP/Bonjour listener")
@@ -186,6 +195,9 @@ public final class AltimaLinkServer: ObservableObject, SessionTransport {
         case .pong:
             break
         case let .telemetry(payload):
+            if stateMachine.currentState != .streaming {
+                stateMachine.transition(to: .streaming, reason: "Receiving live GPS telemetry from iPhone")
+            }
             lastMessageSummary = String(format: "GPS %.1f km/h", max(0, payload.speedMPS * 3.6))
             onTelemetry?(payload)
         case let .destination(payload):

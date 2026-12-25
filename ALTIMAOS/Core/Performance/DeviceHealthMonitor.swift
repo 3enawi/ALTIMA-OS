@@ -14,15 +14,33 @@ public final class DeviceHealthMonitor: ObservableObject {
     @Published public private(set) var systemVersion: String = UIDevice.current.systemVersion
 
     private var timer: Timer?
+    private var batteryLevelObserver: NSObjectProtocol?
+    private var batteryStateObserver: NSObjectProtocol?
 
     public init() {
         UIDevice.current.isBatteryMonitoringEnabled = true
         refresh()
         startMonitoring()
+        batteryLevelObserver = NotificationCenter.default.addObserver(
+            forName: UIDevice.batteryLevelDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refresh() }
+        }
+        batteryStateObserver = NotificationCenter.default.addObserver(
+            forName: UIDevice.batteryStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refresh() }
+        }
     }
 
     deinit {
         timer?.invalidate()
+        if let batteryLevelObserver { NotificationCenter.default.removeObserver(batteryLevelObserver) }
+        if let batteryStateObserver { NotificationCenter.default.removeObserver(batteryStateObserver) }
     }
 
     public func startMonitoring() {

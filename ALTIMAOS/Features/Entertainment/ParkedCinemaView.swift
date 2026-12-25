@@ -1,36 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import WebKit
-
-private struct CinemaWebView: UIViewRepresentable {
-    let url: URL
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.allowsInlineMediaPlayback = true
-        config.allowsPictureInPictureMediaPlayback = true
-        let web = WKWebView(frame: .zero, configuration: config)
-        web.overrideUserInterfaceStyle = .dark
-        web.load(URLRequest(url: url))
-        return web
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        if uiView.url != url {
-            uiView.load(URLRequest(url: url))
-        }
-    }
-}
 
 public struct ParkedCinemaView: View {
     @EnvironmentObject var env: AppEnvironment
-    @State private var selectedTab: Int = 0
     @State private var showingImporter = false
     @State private var showingAddShortcut = false
     @State private var newShortcutName = ""
     @State private var newShortcutURL = ""
-    @State private var activeWebURL: URL = URL(string: "https://m.youtube.com")!
-    @State private var customURLInput = "https://m.youtube.com"
 
     public var body: some View {
         let palette = env.palette
@@ -39,11 +15,11 @@ public struct ParkedCinemaView: View {
         if !env.parkedConfirmed {
             parkedSafetyGate(palette: palette, l10n: l10n)
         } else {
-            VStack(spacing: 14) {
-                HStack(spacing: 10) {
-                    tabPill(l10n.appsAndPlatforms, index: 0, icon: "square.grid.2x2.fill", palette: palette)
-                    tabPill(l10n.localLibrary, index: 1, icon: "internaldrive.fill", palette: palette)
-                    tabPill(l10n.webAndQueue, index: 2, icon: "globe", palette: palette)
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    tabPill(env.language == .arabic ? "YouTube داخلي" : "In-App YouTube", index: 0, icon: "play.rectangle.fill", palette: palette)
+                    tabPill(l10n.appsAndPlatforms, index: 1, icon: "square.grid.2x2.fill", palette: palette)
+                    tabPill(l10n.localLibrary, index: 2, icon: "internaldrive.fill", palette: palette)
                     tabPill(l10n.splitMode, index: 3, icon: "rectangle.split.2x1.fill", palette: palette)
                     Spacer()
                     Button {
@@ -58,14 +34,14 @@ public struct ParkedCinemaView: View {
                     }
                 }
 
-                switch selectedTab {
-                case 0: appsTab(palette: palette)
-                case 1: libraryTab(palette: palette, l10n: l10n)
-                case 2: webAndQueueTab(palette: palette)
+                switch env.preferredCinemaTab {
+                case 0: inAppYouTubeAndQueueTab(palette: palette)
+                case 1: appsTab(palette: palette)
+                case 2: libraryTab(palette: palette, l10n: l10n)
                 default: splitTab(palette: palette)
                 }
             }
-            .padding(18)
+            .padding(16)
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie, .audio, .plainText],
@@ -114,8 +90,8 @@ public struct ParkedCinemaView: View {
     }
 
     private func tabPill(_ title: String, index: Int, icon: String, palette: AltimaPalette) -> some View {
-        let active = selectedTab == index
-        return Button { selectedTab = index } label: {
+        let active = env.preferredCinemaTab == index
+        return Button { env.preferredCinemaTab = index } label: {
             Label(title, systemImage: icon)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(active ? .white : palette.secondaryText)
@@ -184,7 +160,18 @@ public struct ParkedCinemaView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
                     ForEach(otherShortcuts) { sc in
                         Button {
-                            env.openExternalURL(primary: sc.primaryURL, fallback: sc.fallbackURL)
+                            if sc.name.lowercased() == "youtube" {
+                                env.inAppBrowser.load(urlString: "https://m.youtube.com")
+                                env.preferredCinemaTab = 0
+                            } else if sc.name.lowercased() == "safari" {
+                                env.inAppBrowser.load(urlString: "https://www.google.com")
+                                env.preferredCinemaTab = 0
+                            } else if sc.name.lowercased() == "shahid" {
+                                env.inAppBrowser.load(urlString: "https://shahid.mbc.net")
+                                env.preferredCinemaTab = 0
+                            } else {
+                                env.openExternalURL(primary: sc.primaryURL, fallback: sc.fallbackURL)
+                            }
                         } label: {
                             OEMCard(palette: palette) {
                                 VStack(alignment: .leading, spacing: 10) {
@@ -205,9 +192,13 @@ public struct ParkedCinemaView: View {
                                     Text(sc.name)
                                         .font(.system(size: 17, weight: .bold))
                                         .foregroundStyle(palette.primaryText)
-                                    Text("Official App / Fallback")
+                                    Text(
+                                        ["youtube", "safari", "shahid"].contains(sc.name.lowercased())
+                                            ? (env.language == .arabic ? "يعمل داخل ALTIMA OS" : "Plays Inside ALTIMA OS")
+                                            : (env.language == .arabic ? "تطبيق مستقل (خارجي)" : "External App (iPadOS Sandbox)")
+                                    )
                                         .font(.system(size: 11))
-                                        .foregroundStyle(palette.secondaryText)
+                                        .foregroundStyle(["youtube", "safari", "shahid"].contains(sc.name.lowercased()) ? .green : palette.secondaryText)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
                             }
@@ -356,93 +347,84 @@ public struct ParkedCinemaView: View {
         }
     }
 
-    private func webAndQueueTab(palette: AltimaPalette) -> some View {
-        HStack(spacing: 14) {
-            VStack(spacing: 10) {
-                HStack {
-                    TextField("https://...", text: $customURLInput)
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(palette.primaryText)
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                    Button("Go") {
-                        if let url = URL(string: customURLInput), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                            activeWebURL = url
-                        }
-                    }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
-                }
-                CinemaWebView(url: activeWebURL)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(palette.border, lineWidth: 1))
-            }
+    private func inAppYouTubeAndQueueTab(palette: AltimaPalette) -> some View {
+        HStack(spacing: 12) {
+            InAppTheaterWebView(browser: env.inAppBrowser)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Watch Queue")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.primaryText)
-                ScrollView {
-                    VStack(spacing: 8) {
-                        if env.library.watchQueue.isEmpty {
-                            Text("Send YouTube / Zyryn / Web links from ALTIMA Link on your iPhone.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.secondaryText)
-                        }
-                        ForEach(env.library.watchQueue) { q in
-                            Button {
-                                if let url = URL(string: q.urlString) {
-                                    customURLInput = q.urlString
-                                    activeWebURL = url
-                                }
-                            } label: {
-                                OEMCard(palette: palette, padding: 10, cornerRadius: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(q.title)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(palette.primaryText)
-                                            .lineLimit(1)
-                                        Text(q.platform)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(palette.accent)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                }
+            if !env.inAppBrowser.isExpandedFullScreen {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(env.language == .arabic ? "قائمة الانتظار" : "Watch Queue")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(palette.primaryText)
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            if env.library.watchQueue.isEmpty {
+                                Text(env.language == .arabic
+                                     ? "أرسل روابط يوتيوب أو ويب من تطبيق ALTIMA Link على الآيفون وستظهر هنا."
+                                     : "Cast YouTube or web links from ALTIMA Link on iPhone to play here.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.secondaryText)
                             }
-                            .buttonStyle(.plain)
+                            ForEach(env.library.watchQueue) { q in
+                                Button {
+                                    env.inAppBrowser.load(urlString: q.urlString)
+                                } label: {
+                                    OEMCard(palette: palette, padding: 10, cornerRadius: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(q.title)
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(palette.primaryText)
+                                                .lineLimit(1)
+                                            Text(q.platform)
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(palette.accent)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
+                    if !env.library.watchQueue.isEmpty {
+                        Button("Clear Queue") { env.library.watchQueue.removeAll() }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.orange)
+                    }
                 }
-                if !env.library.watchQueue.isEmpty {
-                    Button("Clear Queue") { env.library.watchQueue.removeAll() }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.orange)
-                }
+                .frame(width: 210)
             }
-            .frame(width: 240)
         }
     }
 
     private func splitTab(palette: AltimaPalette) -> some View {
         HStack(spacing: 12) {
-            DarkMapKitView(
-                coordinate: env.location.currentCoordinate,
-                destination: env.selectedDestination,
-                route: nil,
-                followUser: true,
-                isInteractive: true
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(palette.border, lineWidth: 1))
-
-            CinemaWebView(url: activeWebURL)
+            ZStack(alignment: .bottomLeading) {
+                DarkMapKitView(
+                    coordinate: env.location.currentCoordinate,
+                    headingDegrees: env.location.headingDegrees,
+                    destination: env.selectedDestination,
+                    route: nil,
+                    followUser: true,
+                    isNavigating3D: false,
+                    isInteractive: true
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(palette.border, lineWidth: 1))
+
+                HStack(spacing: 8) {
+                    Circle().fill(env.location.source == .unavailable ? Color.orange : Color.green).frame(width: 8, height: 8)
+                    Text("\(Int(env.location.currentSpeedKMH.rounded())) \(env.l10n.kmhUnit)")
+                        .font(.system(size: 14, weight: .black, design: .monospaced))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(10)
+            }
+
+            InAppTheaterWebView(browser: env.inAppBrowser, showExternalButton: false)
         }
     }
 

@@ -15,6 +15,7 @@ public final class AppEnvironment: ObservableObject {
     public let library: CinemaLibraryStore
     public let voice: VoiceCommandService
     public let carPlayResearch: DirectCarPlayResearchEngine
+    public let inAppBrowser: InAppBrowserController
 
     // User-persisted UI preferences
     @Published public var language: AppLanguage {
@@ -34,6 +35,7 @@ public final class AppEnvironment: ObservableObject {
     @Published public var selectedDestination: FavoriteDestination?
     @Published public var showFullScreenHUD: Bool = false
     @Published public var activeSection: AppSection = .home
+    @Published public var preferredCinemaTab: Int = 0
 
     // Remote cinema command channel forwarded to active CinemaPlayerView
     public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
@@ -58,6 +60,7 @@ public final class AppEnvironment: ObservableObject {
         self.library = CinemaLibraryStore(logger: log)
         self.voice = VoiceCommandService(logger: log)
         self.carPlayResearch = DirectCarPlayResearchEngine(logger: log)
+        self.inAppBrowser = InAppBrowserController()
 
         let savedLang = UserDefaults.standard.string(forKey: "altima.lang")
         self.language = AppLanguage(rawValue: savedLang ?? "ar") ?? .arabic
@@ -85,7 +88,8 @@ public final class AppEnvironment: ObservableObject {
             audio.objectWillChange,
             library.objectWillChange,
             voice.objectWillChange,
-            carPlayResearch.objectWillChange
+            carPlayResearch.objectWillChange,
+            inAppBrowser.objectWillChange
         ]
         for pub in childPublishers {
             pub.sink { [weak self] _ in
@@ -123,6 +127,8 @@ public final class AppEnvironment: ObservableObject {
             } else {
                 self.library.watchQueue.insert(item, at: 0)
                 if let url = URL(string: payload.urlString), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    self.inAppBrowser.load(urlString: payload.urlString)
+                    self.preferredCinemaTab = 0 // Open directly inside In-App YouTube / Theater tab
                     self.activeSection = .cinema
                 }
             }
@@ -136,11 +142,25 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.2.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()
         network.startBrowsing()
+    }
+
+    public func handleAppBecameActive() {
+        linkServer.ensureRunning()
+        network.refreshInterfaces()
+        network.startBrowsing()
+        audio.refreshRoute()
+        health.refresh()
+    }
+
+    public func openInAppYouTube() {
+        inAppBrowser.load(urlString: "https://m.youtube.com")
+        preferredCinemaTab = 0
+        activeSection = .cinema
     }
 
     public func handleRemoteCommand(_ cmd: CinemaRemoteCommand) {

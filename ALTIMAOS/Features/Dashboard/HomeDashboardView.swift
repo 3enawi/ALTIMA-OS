@@ -16,9 +16,11 @@ public struct HomeDashboardView: View {
                     ZStack(alignment: .bottomLeading) {
                         DarkMapKitView(
                             coordinate: env.location.currentCoordinate,
+                            headingDegrees: env.location.headingDegrees,
                             destination: env.selectedDestination,
                             route: nil,
                             followUser: true,
+                            isNavigating3D: false,
                             isInteractive: false
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -88,11 +90,15 @@ public struct HomeDashboardView: View {
                                             .foregroundStyle(palette.accent)
                                     }
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(env.audio.currentAudioTitle)
+                                        Text(env.audio.currentAudioTitle == "No Track Selected" && env.linkServer.connectedPeerName != nil
+                                             ? "GPS Bridge Live"
+                                             : env.audio.currentAudioTitle)
                                             .font(.system(size: 16, weight: .semibold))
                                             .foregroundStyle(palette.primaryText)
                                             .lineLimit(1)
-                                        Text(env.audio.currentRouteDescription)
+                                        Text(env.audio.currentAudioTitle == "No Track Selected" && env.linkServer.connectedPeerName != nil
+                                             ? "\(env.location.sourceLabel) · \(env.linkServer.lastMessageSummary)"
+                                             : env.audio.currentRouteDescription)
                                             .font(.system(size: 12))
                                             .foregroundStyle(palette.secondaryText)
                                     }
@@ -222,11 +228,7 @@ public struct HomeDashboardView: View {
                             .buttonStyle(.plain)
 
                             Button {
-                                if env.parkedConfirmed {
-                                    env.openExternalURL(primary: "youtube://", fallback: "https://m.youtube.com")
-                                } else {
-                                    env.activeSection = .cinema
-                                }
+                                env.openInAppYouTube()
                             } label: {
                                 Label("YouTube", systemImage: "play.rectangle.fill")
                                     .font(.system(size: 13, weight: .bold))

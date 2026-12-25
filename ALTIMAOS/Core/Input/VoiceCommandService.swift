@@ -40,15 +40,25 @@ public final class VoiceCommandService: ObservableObject {
     }
 
     public func start(preferArabic: Bool) {
-        SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+        AVAudioApplication.requestRecordPermission { [weak self] micGranted in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                guard authStatus == .authorized else {
-                    self.statusMessage = "Speech permission denied"
-                    self.logger.warn("Voice", "Speech recognition unauthorized.")
+                guard micGranted else {
+                    self.statusMessage = "Microphone permission denied"
+                    self.logger.warn("Voice", "Microphone permission denied.")
                     return
                 }
-                self.beginSession(localeID: preferArabic ? "ar-SA" : "en-US")
+                SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        guard authStatus == .authorized else {
+                            self.statusMessage = "Speech permission denied"
+                            self.logger.warn("Voice", "Speech recognition unauthorized.")
+                            return
+                        }
+                        self.beginSession(localeID: preferArabic ? "ar-SA" : "en-US")
+                    }
+                }
             }
         }
     }
@@ -57,25 +67,45 @@ public final class VoiceCommandService: ObservableObject {
         stop()
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeID)), recognizer.isAvailable else {
             statusMessage = "Recognizer unavailable"
+            logger.warn("Voice", "Speech recognizer unavailable for \(localeID).")
             return
         }
+
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+        } catch {
+            statusMessage = "Audio session error"
+            logger.error("Voice", "AudioSession error: \(error.localizedDescription)")
+            return
+        }
+
         let engine = AVAudioEngine()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
 
+        guard format.sampleRate > 0 && format.channelCount > 0 else {
+            statusMessage = "No microphone input format"
+            logger.error("Voice", "Invalid input format (sampleRate=\(format.sampleRate), channels=\(format.channelCount)).")
+            restorePlaybackSession()
+            return
+        }
+
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
-            try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
+            inputNode.removeTap(onBus: 0)
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
             }
             engine.prepare()
             try engine.start()
         } catch {
+            inputNode.removeTap(onBus: 0)
             statusMessage = "Audio input error"
             logger.error("Voice", error.localizedDescription)
+            restorePlaybackSession()
             return
         }
 
@@ -117,12 +147,19 @@ public final class VoiceCommandService: ObservableObject {
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
+            restorePlaybackSession()
         }
         audioEngine = nil
         isListening = false
         if statusMessage == "Listening..." {
             statusMessage = "Tap mic to speak"
         }
+    }
+
+    private func restorePlaybackSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+        try? session.setActive(true)
     }
 
     private func interpret(_ raw: String) {

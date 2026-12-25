@@ -81,15 +81,15 @@ public struct ConnectionStateMachine {
         }
         switch from {
         case .idle:
-            return to == .initializing || to == .checkingPermissions || to == .discovering
+            return to == .initializing || to == .checkingPermissions || to == .discovering || to == .awaitingPairing || to == .pairing || to == .connected
         case .initializing:
-            return to == .checkingPermissions || to == .discovering || to == .awaitingPairing || to == .idle
+            return to == .checkingPermissions || to == .discovering || to == .awaitingPairing || to == .pairing || to == .connected || to == .idle
         case .checkingPermissions:
             return to == .discovering || to == .awaitingPairing || to == .idle
         case .discovering:
             return to == .awaitingPairing || to == .pairing || to == .connected || to == .reconnecting || to == .idle
         case .awaitingPairing:
-            return to == .pairing || to == .authenticating || to == .connected || to == .discovering || to == .idle
+            return to == .pairing || to == .authenticating || to == .connected || to == .streaming || to == .discovering || to == .idle
         case .pairing:
             return to == .authenticating || to == .negotiating || to == .connected
         case .authenticating:

@@ -80,7 +80,7 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
         let session = AVAudioSession.sharedInstance()
         do {
             let mode: AVAudioSession.Mode = spokenMode ? .spokenAudio : .moviePlayback
-            try session.setCategory(.playback, mode: mode, options: [.allowBluetoothA2DP, .allowAirPlay])
+            try session.setCategory(.playback, mode: mode, options: [])
             try session.setActive(true)
         } catch {
             logger.warn("Audio", "AudioSession setup failed: \(error.localizedDescription)")

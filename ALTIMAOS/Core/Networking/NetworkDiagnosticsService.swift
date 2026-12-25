@@ -157,7 +157,7 @@ public final class NetworkDiagnosticsService: ObservableObject, DiscoveryService
         probeListener?.cancel()
         localListenerProbeStatus = "Probing TCP listener..."
         do {
-            let listener = try NWListener(using: .tcp, on: .any)
+            let listener = try NWListener(using: .tcp)
             listener.stateUpdateHandler = { [weak self] state in
                 Task { @MainActor [weak self] in
                     guard let self else { return }

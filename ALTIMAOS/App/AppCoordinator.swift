@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct AppCoordinatorView: View {
     @EnvironmentObject var env: AppEnvironment
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingSplash = true
 
     public var body: some View {
@@ -69,6 +70,11 @@ public struct AppCoordinatorView: View {
             try? await Task.sleep(nanoseconds: 900_000_000)
             withAnimation(.easeOut(duration: 0.35)) {
                 showingSplash = false
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                env.handleAppBecameActive()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
