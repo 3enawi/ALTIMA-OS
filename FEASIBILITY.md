@@ -39,7 +39,7 @@ The three hard platform blockers are:
 
 | Gate | Criterion | Status | Evidence |
 |---|---|---|---|
-| A | Native iPad application compiles | `PENDING_CI` | GitHub Actions workflow prepared (`.github/workflows/ci.yml`) |
+| A | Native iPad application compiles | `PASS` | Xcode 16.4 (`macos-15`) green build: https://github.com/3enawi/ALTIMA-OS/actions/runs/51801183972 |
 | B | App installs and launches on physical iPad 8 | `DEVICE_TEST_REQUIRED` | Install unsigned IPA via `iloader` |
 | C | Local Network permission granted | `DEVICE_TEST_REQUIRED` | Verify in Diagnostics Center |
 | D | Supported discovery (`_altimalink._tcp`) works | `DEVICE_TEST_REQUIRED` | Test with `ALTIMALink` on iPhone |
