@@ -17,7 +17,7 @@ final class DriveRouteSimulatorTests: XCTestCase {
         var headings = Set<Int>()
         var last = start
 
-        for _ in 0..<60 {
+        for _ in 0..<200 {
             last = sim.advance(by: 0.2)
             XCTAssertTrue(last.latitude.isFinite)
             XCTAssertTrue(last.longitude.isFinite)
@@ -30,7 +30,7 @@ final class DriveRouteSimulatorTests: XCTestCase {
             from: DriveWaypoint(latitude: start.latitude, longitude: start.longitude, targetSpeedKMH: 0),
             to: DriveWaypoint(latitude: last.latitude, longitude: last.longitude, targetSpeedKMH: 0)
         )
-        XCTAssertGreaterThan(movedDist, 80.0, "Vehicle should move significantly over 12 seconds.")
+        XCTAssertGreaterThan(movedDist, 250.0, "Vehicle should move significantly over 40 seconds.")
         XCTAssertGreaterThanOrEqual(headings.count, 2, "Expected heading change across curved road segments.")
     }
 
