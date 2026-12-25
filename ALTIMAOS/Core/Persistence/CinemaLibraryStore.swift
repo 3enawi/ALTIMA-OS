@@ -168,7 +168,61 @@ public final class CinemaLibraryStore: ObservableObject {
         shortcuts = loadJSON([EntertainmentShortcut].self, key: Keys.shortcuts) ?? Self.defaultShortcuts
         watchQueue = loadJSON([WatchQueueItem].self, key: Keys.queue) ?? []
         favorites = loadJSON([FavoriteDestination].self, key: Keys.favorites) ?? []
+        ensurePinnedApps()
         rescan()
+    }
+
+    /// Guarantees Zyryn (and YouTube) are always pinned at the top of Cinema shortcuts.
+    public func ensurePinnedApps() {
+        var updated = shortcuts
+        if let zyrynIdx = updated.firstIndex(where: { $0.name.lowercased() == "zyryn" }) {
+            var zyryn = updated.remove(at: zyrynIdx)
+            zyryn.badge = "PINNED"
+            if zyryn.primaryURL.isEmpty { zyryn.primaryURL = "zyryn://" }
+            if zyryn.fallbackURL.isEmpty { zyryn.fallbackURL = "https://apps.apple.com/app/id6789322932" }
+            updated.insert(zyryn, at: 0)
+        } else {
+            updated.insert(
+                EntertainmentShortcut(
+                    name: "Zyryn",
+                    category: "cinema",
+                    primaryURL: "zyryn://",
+                    fallbackURL: "https://apps.apple.com/app/id6789322932",
+                    iconName: "play.tv.fill",
+                    badge: "PINNED"
+                ),
+                at: 0
+            )
+        }
+
+        if let ytIdx = updated.firstIndex(where: { $0.name.lowercased() == "youtube" }) {
+            if ytIdx != 1 {
+                let yt = updated.remove(at: ytIdx)
+                updated.insert(yt, at: min(1, updated.count))
+            }
+        } else {
+            updated.insert(
+                EntertainmentShortcut(
+                    name: "YouTube",
+                    category: "cinema",
+                    primaryURL: "youtube://",
+                    fallbackURL: "https://m.youtube.com",
+                    iconName: "play.rectangle.fill",
+                    badge: "Video"
+                ),
+                at: min(1, updated.count)
+            )
+        }
+
+        if updated != shortcuts {
+            shortcuts = updated
+        }
+    }
+
+    public func deleteShortcut(_ shortcut: EntertainmentShortcut) {
+        // Zyryn is pinned and cannot be accidentally deleted
+        guard shortcut.name.lowercased() != "zyryn" else { return }
+        shortcuts.removeAll { $0.id == shortcut.id }
     }
 
     public static var defaultShortcuts: [EntertainmentShortcut] {
@@ -176,10 +230,10 @@ public final class CinemaLibraryStore: ObservableObject {
             EntertainmentShortcut(
                 name: "Zyryn",
                 category: "cinema",
-                primaryURL: "https://apps.apple.com/app/id6789322932",
+                primaryURL: "zyryn://",
                 fallbackURL: "https://apps.apple.com/app/id6789322932",
                 iconName: "play.tv.fill",
-                badge: "Movies"
+                badge: "PINNED"
             ),
             EntertainmentShortcut(
                 name: "YouTube",

@@ -131,11 +131,58 @@ public struct ParkedCinemaView: View {
     }
 
     private func appsTab(palette: AltimaPalette) -> some View {
-        let cinemaShortcuts = env.library.shortcuts.filter { $0.category == "cinema" || $0.category == "web" }
+        let zyrynShortcut = env.library.shortcuts.first(where: { $0.name.lowercased() == "zyryn" })
+        let otherShortcuts = env.library.shortcuts.filter {
+            ($0.category == "cinema" || $0.category == "web") && $0.name.lowercased() != "zyryn"
+        }
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // Featured Pinned #1 Banner: Zyryn
+                Button {
+                    env.openExternalURL(
+                        primary: zyrynShortcut?.primaryURL ?? "zyryn://",
+                        fallback: zyrynShortcut?.fallbackURL ?? "https://apps.apple.com/app/id6789322932"
+                    )
+                } label: {
+                    OEMCard(palette: palette, padding: 18) {
+                        HStack(spacing: 16) {
+                            Image(systemName: "play.tv.fill")
+                                .font(.system(size: 34, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 68, height: 68)
+                                .background(RoundedRectangle(cornerRadius: 16).fill(palette.accent))
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 8) {
+                                    Text("Zyryn")
+                                        .font(.system(size: 22, weight: .black))
+                                        .foregroundStyle(palette.primaryText)
+                                    Text("PINNED #1")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(palette.accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(palette.accent.opacity(0.16)))
+                                }
+                                Text(env.language == .arabic
+                                     ? "تشغيل مباشر عبر zyryn:// مع بديل App Store التلقائي — أو اختصار Shortcuts بلمسة واحدة من الإعدادات."
+                                     : "Direct launch via zyryn:// with automatic App Store fallback (or 1-tap Shortcuts preset in Settings).")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                            Spacer()
+                            Label(env.language == .arabic ? "تشغيل" : "Open", systemImage: "arrow.up.right.circle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 12)
+                                .background(RoundedRectangle(cornerRadius: 12).fill(palette.accent))
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
-                    ForEach(cinemaShortcuts) { sc in
+                    ForEach(otherShortcuts) { sc in
                         Button {
                             env.openExternalURL(primary: sc.primaryURL, fallback: sc.fallbackURL)
                         } label: {
@@ -144,7 +191,7 @@ public struct ParkedCinemaView: View {
                                     HStack {
                                         Image(systemName: sc.iconName)
                                             .font(.system(size: 28))
-                                            .foregroundStyle(sc.name == "Zyryn" ? palette.accent : palette.primaryText)
+                                            .foregroundStyle(palette.primaryText)
                                         Spacer()
                                         if let badge = sc.badge {
                                             Text(badge)
@@ -158,7 +205,7 @@ public struct ParkedCinemaView: View {
                                     Text(sc.name)
                                         .font(.system(size: 17, weight: .bold))
                                         .foregroundStyle(palette.primaryText)
-                                    Text(sc.name == "Zyryn" ? "App Store / Universal Link" : "Official App / Fallback")
+                                    Text("Official App / Fallback")
                                         .font(.system(size: 11))
                                         .foregroundStyle(palette.secondaryText)
                                 }

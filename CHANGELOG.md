@@ -1,6 +1,10 @@
 # CHANGELOG.md
 
 ## [0.1.0] - 2026-12-25
+### Changed
+- Pinned **Zyryn** permanently as #1 Cinema app across Home Dashboard and Parked Cinema with direct `zyryn://` launch, automatic App Store fallback (`id6789322932`), and Apple Shortcuts preset in Settings.
+- Added `zyryn` and `shortcuts` to `LSApplicationQueriesSchemes` in `project.yml`.
+
 ### Added
 - Phase 0 verified research documentation (`FEASIBILITY.md`, `PROTOCOL_RESEARCH.md`, `OPEN_SOURCE_RESEARCH.md`, `ARCHITECTURE.md`, `API_CAPABILITIES.md`).
 - Engineering, build, install, testing, security, privacy, and troubleshooting docs.

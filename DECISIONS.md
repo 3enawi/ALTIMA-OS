@@ -13,9 +13,9 @@
 - **Decision:** Use only Apple first-party frameworks, `SWIFT_VERSION: "5.0"`, `IPHONEOS_DEPLOYMENT_TARGET: "17.0"`, and `MKMapView` (`UIViewRepresentable`).
 - **Rationale:** Maximizes compilation reliability across both Xcode 16 (`macos-15`) and Xcode 26 (`macos-26`) GitHub Actions runners without Swift Package resolution failures or Swift 6 strict-concurrency delegate errors. No GPL code is copied from `tds-car-kit` or `LIVI`.
 
-## ADR-004: Zyryn App Integration via Official App Store / Universal Link
-- **Decision:** Default the Zyryn shortcut to `https://apps.apple.com/app/id6789322932` and expose an editable custom URL scheme field in Settings.
-- **Rationale:** Zyryn's internal custom URL scheme is not publicly documented; we never invent undocumented schemes.
+## ADR-004: Zyryn App Integration (Pinned #1 with Direct Launch Chain)
+- **Decision:** Permanently pin **Zyryn** at index #1 in Home & Parked Cinema (`ensurePinnedApps()`), default `primaryURL` to `zyryn://` (with `zyryn` and `shortcuts` registered in `LSApplicationQueriesSchemes`), automatic fallback to `https://apps.apple.com/app/id6789322932`, and one-tap Apple Shortcuts preset (`shortcuts://run-shortcut?name=Open%20Zyryn`) in Settings.
+- **Rationale:** Guarantees Zyryn is always accessible directly from ALTIMA OS on the iPad while gracefully handling cases where a version expects a Shortcuts or App Store launch.
 
 ## ADR-005: Chunked Wi-Fi Drop HTTP Server & A12 Memory Discipline
 - **Decision:** Implement `WiFiDropServer` directly with `Network.framework` writing incoming upload chunks straight to `FileHandle` in `Documents/CinemaLibrary/`, protected by an on-demand toggle and a 6-digit session PIN.

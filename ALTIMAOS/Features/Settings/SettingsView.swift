@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct SettingsView: View {
     @EnvironmentObject var env: AppEnvironment
-    @State private var zyrynCustomScheme: String = "https://apps.apple.com/app/id6789322932"
+    @State private var zyrynCustomScheme: String = "zyryn://"
     @State private var showResetConfirm = false
 
     public var body: some View {
@@ -48,21 +48,26 @@ public struct SettingsView: View {
                     }
                 }
 
-                // Entertainment / Zyryn Custom Scheme
+                // Entertainment / Zyryn Launch Mode Presets
                 OEMCard(palette: palette) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Zyryn App Link Configuration").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
-                        Text("Default uses official App Store Universal Link (no invented scheme). Update below only if Zyryn publishes a custom scheme.")
+                        Text("Zyryn Pinned App Launch Mode").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
+                        Text("Zyryn is permanently pinned #1 in Parked Cinema and Home. Choose a direct launch preset or customize:")
                             .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                        HStack(spacing: 8) {
+                            zyrynPresetButton("Direct (zyryn://)", url: "zyryn://", palette: palette)
+                            zyrynPresetButton("Apple Shortcuts", url: "shortcuts://run-shortcut?name=Open%20Zyryn", palette: palette)
+                            zyrynPresetButton("App Store Link", url: "https://apps.apple.com/app/id6789322932", palette: palette)
+                        }
                         HStack {
-                            TextField("https://apps.apple.com/app/id6789322932", text: $zyrynCustomScheme)
+                            TextField("zyryn://", text: $zyrynCustomScheme)
                                 .textFieldStyle(.plain)
                                 .foregroundStyle(palette.primaryText)
                                 .padding(10)
                                 .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
                                 .textInputAutocapitalization(.never)
                             Button("Save") {
-                                if let idx = env.library.shortcuts.firstIndex(where: { $0.name == "Zyryn" }) {
+                                if let idx = env.library.shortcuts.firstIndex(where: { $0.name.lowercased() == "zyryn" }) {
                                     env.library.shortcuts[idx].primaryURL = zyrynCustomScheme.trimmingCharacters(in: .whitespaces)
                                 }
                             }
@@ -72,6 +77,8 @@ public struct SettingsView: View {
                             .padding(.vertical, 10)
                             .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
                         }
+                        Text("Shortcuts tip: Create a shortcut named \"Open Zyryn\" with action \"Open App → Zyryn\" if your Zyryn version uses a different scheme.")
+                            .font(.system(size: 11)).foregroundStyle(palette.secondaryText)
                         Button("Reset Default Shortcuts") { env.library.resetShortcutsToDefaults() }
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(palette.accent)
@@ -117,5 +124,24 @@ public struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Reset", role: .destructive) { env.resetAllData() }
         }
+    }
+
+    private func zyrynPresetButton(_ title: String, url: String, palette: AltimaPalette) -> some View {
+        let isSelected = zyrynCustomScheme == url
+        return Button {
+            zyrynCustomScheme = url
+            if let idx = env.library.shortcuts.firstIndex(where: { $0.name.lowercased() == "zyryn" }) {
+                env.library.shortcuts[idx].primaryURL = url
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(isSelected ? .white : palette.primaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? palette.accent : palette.surfaceElevated))
+        }
+        .buttonStyle(.plain)
     }
 }

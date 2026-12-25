@@ -174,37 +174,71 @@ public struct HomeDashboardView: View {
 
                 // Bottom Row
                 HStack(spacing: 16) {
-                    // Parked Cinema Hero Tile
-                    Button {
-                        env.activeSection = .cinema
-                    } label: {
-                        OEMCard(palette: palette, padding: isCompact ? 14 : 18) {
-                            HStack(spacing: 16) {
-                                Image(systemName: "film.stack.fill")
-                                    .font(.system(size: 32))
-                                    .foregroundStyle(palette.accent)
-                                    .frame(width: 56, height: 56)
-                                    .background(RoundedRectangle(cornerRadius: 14).fill(palette.surfaceElevated))
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(l10n.cinema)
-                                        .font(.system(size: 17, weight: .bold))
-                                        .foregroundStyle(palette.primaryText)
-                                    Text("Zyryn · YouTube · Netflix · Local Movies · Wi-Fi Drop")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(palette.secondaryText)
-                                        .lineLimit(1)
+                    // Parked Cinema Hero Tile with pinned Zyryn & YouTube quick-launch pills
+                    OEMCard(palette: palette, padding: isCompact ? 14 : 18) {
+                        HStack(spacing: 14) {
+                            Button {
+                                env.activeSection = .cinema
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "film.stack.fill")
+                                        .font(.system(size: 30))
+                                        .foregroundStyle(palette.accent)
+                                        .frame(width: 54, height: 54)
+                                        .background(RoundedRectangle(cornerRadius: 14).fill(palette.surfaceElevated))
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(l10n.cinema)
+                                            .font(.system(size: 16, weight: .bold))
+                                            .foregroundStyle(palette.primaryText)
+                                        Text(env.language == .arabic ? "وقوف آمن فقط · أفلام ومسلسلات" : "PARKED ONLY · Movies & Series")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.orange)
+                                            .lineLimit(1)
+                                    }
                                 }
-                                Spacer()
-                                Text(env.language == .arabic ? "وقوف فقط" : "PARKED ONLY")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.orange)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(Color.orange.opacity(0.16)))
                             }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button {
+                                if env.parkedConfirmed {
+                                    if let zyryn = env.library.shortcuts.first(where: { $0.name.lowercased() == "zyryn" }) {
+                                        env.openExternalURL(primary: zyryn.primaryURL, fallback: zyryn.fallbackURL)
+                                    } else {
+                                        env.openExternalURL(primary: "zyryn://", fallback: "https://apps.apple.com/app/id6789322932")
+                                    }
+                                } else {
+                                    env.activeSection = .cinema
+                                }
+                            } label: {
+                                Label("Zyryn", systemImage: "play.tv.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(palette.accent))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                if env.parkedConfirmed {
+                                    env.openExternalURL(primary: "youtube://", fallback: "https://m.youtube.com")
+                                } else {
+                                    env.activeSection = .cinema
+                                }
+                            } label: {
+                                Label("YouTube", systemImage: "play.rectangle.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(palette.primaryText)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceElevated))
+                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(palette.border, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .buttonStyle(.plain)
                     .frame(maxWidth: .infinity)
 
                     // Quick Controls

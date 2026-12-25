@@ -60,6 +60,8 @@ targets:
         NSMicrophoneUsageDescription: "ALTIMA OS uses the microphone only when you tap the Voice Command button."
         NSSpeechRecognitionUsageDescription: "ALTIMA OS transcribes short voice commands locally on demand."
         LSApplicationQueriesSchemes:
+          - zyryn
+          - shortcuts
           - youtube
           - nflx
           - comgooglemaps
