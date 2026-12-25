@@ -152,7 +152,10 @@ public struct MusicAndAudioView: View {
                         }
                     }
 
-                    Toggle(isOn: $env.audio.limiterEnabled) {
+                    Toggle(isOn: Binding(
+                        get: { env.audio.limiterEnabled },
+                        set: { env.audio.limiterEnabled = $0 }
+                    )) {
                         Text("Loudness Limiter (reduces sudden jumps)")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(palette.primaryText)

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 
@@ -36,6 +37,7 @@ public final class AppEnvironment: ObservableObject {
 
     // Remote cinema command channel forwarded to active CinemaPlayerView
     public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
+    private var cancellables = Set<AnyCancellable>()
 
     public var palette: AltimaPalette {
         AltimaPalette.resolve(mode: appearanceMode, accentPreset: accentPreset)
@@ -72,6 +74,26 @@ public final class AppEnvironment: ObservableObject {
     }
 
     private func wireServices() {
+        let childPublishers: [ObservableObjectPublisher] = [
+            logger.objectWillChange,
+            health.objectWillChange,
+            network.objectWillChange,
+            bluetooth.objectWillChange,
+            linkServer.objectWillChange,
+            wifiDrop.objectWillChange,
+            location.objectWillChange,
+            audio.objectWillChange,
+            library.objectWillChange,
+            voice.objectWillChange,
+            carPlayResearch.objectWillChange
+        ]
+        for pub in childPublishers {
+            pub.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+        }
+
         wifiDrop.onFileUploaded = { [weak self] _ in
             self?.library.rescan()
         }
