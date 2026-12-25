@@ -49,7 +49,11 @@ public final class DiagnosticLogger: ObservableObject, DiagnosticLoggerProtocol 
         info("Logger", "Diagnostic logs cleared by user.")
     }
 
-    public func exportRedactedReport(maskIPv4: Bool = true) -> String {
+    public func exportRedactedReport() -> String {
+        exportRedactedReport(maskIPv4: true)
+    }
+
+    public func exportRedactedReport(maskIPv4: Bool) -> String {
         let raw = entries.map { $0.formattedLine }.joined(separator: "\n")
         return LogRedactor.redact(raw, maskIPv4: maskIPv4)
     }

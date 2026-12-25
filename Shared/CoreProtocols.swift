@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 
+@MainActor
 public protocol ReceiverEngine {
     var receiverModeLabel: String { get }
     var connectionState: ConnectionState { get }
@@ -8,11 +9,13 @@ public protocol ReceiverEngine {
     func stop()
 }
 
+@MainActor
 public protocol DiscoveryService {
     func startBrowsing()
     func stopBrowsing()
 }
 
+@MainActor
 public protocol BluetoothService {
     var stateDescription: String { get }
     var supportsClassicRFCOMM: Bool { get }
@@ -23,6 +26,7 @@ public protocol AuthenticationProvider {
     var unavailabilityReason: String? { get }
 }
 
+@MainActor
 public protocol SessionTransport {
     func send(_ message: AltimaLinkMessage)
     func disconnect()
@@ -33,6 +37,7 @@ public protocol VideoDecoder {
     var droppedFrameCount: Int { get }
 }
 
+@MainActor
 public protocol AudioRenderer {
     var currentRouteDescription: String { get }
 }
@@ -50,6 +55,7 @@ public protocol MediaController {
     func seek(by seconds: TimeInterval)
 }
 
+@MainActor
 public protocol LocationProvider {
     var currentSpeedKMH: Double { get }
     var sourceLabel: String { get }

@@ -21,8 +21,9 @@ targets:
     sources:
       - path: ALTIMAOS
       - path: Shared
-    resources:
-      - path: ALTIMAOS/Resources/Assets.xcassets
+    scheme:
+      testTargets:
+        - ALTIMAOSTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.altimaos.infotainment
@@ -78,8 +79,6 @@ targets:
     sources:
       - path: ALTIMALink
       - path: Shared
-    resources:
-      - path: ALTIMALink/Resources/Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.altimaos.link

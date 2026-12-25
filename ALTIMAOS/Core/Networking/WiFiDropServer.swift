@@ -55,12 +55,13 @@ public final class WiFiDropServer: ObservableObject {
                     }
                 }
             }
+            let pin = sessionPIN
+            let allowed = allowedExtensions
+            let dropQueue = queue
             newListener.newConnectionHandler = { [weak self] connection in
                 guard let self else { return }
-                let pin = self.sessionPIN
-                let allowed = self.allowedExtensions
-                self.queue.async {
-                    self.handleConnection(connection, expectedPIN: pin, allowedExtensions: allowed)
+                dropQueue.async {
+                    self.handleConnection(connection, expectedPIN: pin, allowedExtensions: allowed, queue: dropQueue)
                 }
             }
             newListener.start(queue: queue)
@@ -83,7 +84,8 @@ public final class WiFiDropServer: ObservableObject {
     private nonisolated func handleConnection(
         _ connection: NWConnection,
         expectedPIN: String,
-        allowedExtensions: Set<String>
+        allowedExtensions: Set<String>,
+        queue: DispatchQueue
     ) {
         connection.start(queue: queue)
         var headerBuffer = Data()

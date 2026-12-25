@@ -1,3 +1,4 @@
+import AudioToolbox
 import AVFoundation
 import Foundation
 import MediaPlayer
@@ -44,7 +45,15 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()
     private let eq = AVAudioUnitEQ(numberOfBands: 5)
-    private let dynamics = AVAudioUnitDynamicsProcessor()
+    private let dynamics = AVAudioUnitEffect(
+        audioComponentDescription: AudioComponentDescription(
+            componentType: kAudioUnitType_Effect,
+            componentSubType: kAudioUnitSubType_PeakLimiter,
+            componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0,
+            componentFlagsMask: 0
+        )
+    )
     private var audioFile: AVAudioFile?
     private var progressTimer: Timer?
     private var routeObserver: NSObjectProtocol?
@@ -87,9 +96,6 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
             band.gain = bandGains[i]
             band.bypass = false
         }
-        dynamics.threshold = -12
-        dynamics.headRoom = 5
-        dynamics.expansionRatio = 2
         dynamics.bypass = !limiterEnabled
 
         engine.attach(playerNode)
