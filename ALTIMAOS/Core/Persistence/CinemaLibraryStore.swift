@@ -155,7 +155,7 @@ public final class CinemaLibraryStore: ObservableObject {
         static let resumes = "altima.resumes.v1"
     }
 
-    public static var libraryDirectory: URL {
+    public nonisolated static var libraryDirectory: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let dir = docs.appendingPathComponent("CinemaLibrary", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

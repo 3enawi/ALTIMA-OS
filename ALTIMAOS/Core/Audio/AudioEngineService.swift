@@ -40,7 +40,7 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
     @Published public private(set) var currentAudioTime: TimeInterval = 0
     @Published public private(set) var currentAudioDuration: TimeInterval = 0
 
-    public static let eqFrequencies: [Float] = [60, 230, 910, 3600, 14000]
+    public nonisolated static let eqFrequencies: [Float] = [60, 230, 910, 3600, 14000]
 
     private let engine = AVAudioEngine()
     private let playerNode = AVAudioPlayerNode()

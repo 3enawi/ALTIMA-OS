@@ -305,17 +305,19 @@ public struct CinemaPlayerView: View {
 
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
-            currentTime = time.seconds
-            if let itemDur = player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
-                duration = itemDur
-            }
-            if duration > 10 && currentTime >= duration - 1.2 && autoNextCountdown == nil {
-                if env.library.nextEpisode(after: currentItem) != nil {
-                    autoNextCountdown = 5
-                    startAutoNextTimer()
+            Task { @MainActor in
+                currentTime = time.seconds
+                if let itemDur = player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
+                    duration = itemDur
                 }
+                if duration > 10 && currentTime >= duration - 1.2 && autoNextCountdown == nil {
+                    if env.library.nextEpisode(after: currentItem) != nil {
+                        autoNextCountdown = 5
+                        startAutoNextTimer()
+                    }
+                }
+                syncStatusToPhone()
             }
-            syncStatusToPhone()
         }
     }
 

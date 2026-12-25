@@ -83,7 +83,7 @@ public struct ConnectionStateMachine {
         case .idle:
             return to == .initializing || to == .checkingPermissions || to == .discovering
         case .initializing:
-            return to == .checkingPermissions || to == .discovering || to == .idle
+            return to == .checkingPermissions || to == .discovering || to == .awaitingPairing || to == .idle
         case .checkingPermissions:
             return to == .discovering || to == .awaitingPairing || to == .idle
         case .discovering:
@@ -97,7 +97,7 @@ public struct ConnectionStateMachine {
         case .negotiating:
             return to == .connected || to == .streaming
         case .connected:
-            return to == .streaming || to == .reconnecting
+            return to == .streaming || to == .reconnecting || to == .awaitingPairing
         case .streaming:
             return to == .connected || to == .reconnecting
         case .reconnecting:
@@ -105,7 +105,7 @@ public struct ConnectionStateMachine {
         case .disconnecting:
             return to == .idle || to == .initializing
         case .disconnected:
-            return to == .idle || to == .initializing || to == .discovering || to == .reconnecting
+            return to == .idle || to == .initializing || to == .discovering || to == .awaitingPairing || to == .pairing || to == .reconnecting
         case .failed:
             return to == .idle || to == .initializing || to == .discovering || to == .reconnecting
         case .unsupported:
