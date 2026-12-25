@@ -1,0 +1,225 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+public final class AppEnvironment: ObservableObject {
+    public let logger: DiagnosticLogger
+    public let health: DeviceHealthMonitor
+    public let network: NetworkDiagnosticsService
+    public let bluetooth: BluetoothDiagnosticsService
+    public let linkServer: AltimaLinkServer
+    public let wifiDrop: WiFiDropServer
+    public let location: LocationAndMotionEngine
+    public let audio: AudioEngineService
+    public let library: CinemaLibraryStore
+    public let voice: VoiceCommandService
+    public let carPlayResearch: DirectCarPlayResearchEngine
+
+    // User-persisted UI preferences
+    @Published public var language: AppLanguage {
+        didSet { UserDefaults.standard.set(language.rawValue, forKey: "altima.lang") }
+    }
+    @Published public var appearanceMode: AltimaAppearanceMode {
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "altima.appearance") }
+    }
+    @Published public var accentPreset: AltimaAccentPreset {
+        didSet { UserDefaults.standard.set(accentPreset.rawValue, forKey: "altima.accent") }
+    }
+    @Published public var dimLevel: Double {
+        didSet { UserDefaults.standard.set(dimLevel, forKey: "altima.dimLevel") }
+    }
+    @Published public var parkedConfirmed: Bool = false
+    @Published public var activeVideoItem: LocalMediaItem?
+    @Published public var selectedDestination: FavoriteDestination?
+    @Published public var showFullScreenHUD: Bool = false
+    @Published public var activeSection: AppSection = .home
+
+    // Remote cinema command channel forwarded to active CinemaPlayerView
+    public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
+
+    public var palette: AltimaPalette {
+        AltimaPalette.resolve(mode: appearanceMode, accentPreset: accentPreset)
+    }
+
+    public var l10n: L10n { L10n(language) }
+
+    public init() {
+        let log = DiagnosticLogger()
+        self.logger = log
+        self.health = DeviceHealthMonitor()
+        self.network = NetworkDiagnosticsService(logger: log)
+        self.bluetooth = BluetoothDiagnosticsService(logger: log)
+        self.linkServer = AltimaLinkServer(logger: log)
+        self.wifiDrop = WiFiDropServer(logger: log)
+        self.location = LocationAndMotionEngine(logger: log)
+        self.audio = AudioEngineService(logger: log)
+        self.library = CinemaLibraryStore(logger: log)
+        self.voice = VoiceCommandService(logger: log)
+        self.carPlayResearch = DirectCarPlayResearchEngine(logger: log)
+
+        let savedLang = UserDefaults.standard.string(forKey: "altima.lang")
+        self.language = AppLanguage(rawValue: savedLang ?? "ar") ?? .arabic
+
+        let savedMode = UserDefaults.standard.string(forKey: "altima.appearance")
+        self.appearanceMode = AltimaAppearanceMode(rawValue: savedMode ?? "Night") ?? .night
+
+        let savedAccent = UserDefaults.standard.string(forKey: "altima.accent")
+        self.accentPreset = AltimaAccentPreset(rawValue: savedAccent ?? "Nismo Crimson") ?? .nismoCrimson
+
+        self.dimLevel = UserDefaults.standard.double(forKey: "altima.dimLevel")
+
+        wireServices()
+    }
+
+    private func wireServices() {
+        wifiDrop.onFileUploaded = { [weak self] _ in
+            self?.library.rescan()
+        }
+        linkServer.onTelemetry = { [weak self] payload in
+            self?.location.ingestPhoneTelemetry(payload)
+        }
+        linkServer.onDestination = { [weak self] payload in
+            guard let self else { return }
+            let dest = FavoriteDestination(
+                name: payload.name,
+                address: payload.address,
+                latitude: payload.latitude,
+                longitude: payload.longitude
+            )
+            self.selectedDestination = dest
+            self.activeSection = .navigation
+        }
+        linkServer.onCastURL = { [weak self] payload in
+            guard let self else { return }
+            let item = WatchQueueItem(
+                title: payload.title,
+                urlString: payload.urlString,
+                platform: payload.platform
+            )
+            if payload.enqueue {
+                self.library.watchQueue.append(item)
+            } else {
+                self.library.watchQueue.insert(item, at: 0)
+                if let url = URL(string: payload.urlString), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    self.activeSection = .cinema
+                }
+            }
+        }
+        linkServer.onRemoteCommand = { [weak self] cmd in
+            self?.handleRemoteCommand(cmd)
+        }
+        voice.onAction = { [weak self] action in
+            self?.handleVoiceAction(action)
+        }
+    }
+
+    public func bootServices() {
+        logger.info("Boot", "ALTIMA OS started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        linkServer.start()
+        location.startLocationUpdates()
+        bluetooth.initializeIfNeeded()
+        network.startBrowsing()
+    }
+
+    public func handleRemoteCommand(_ cmd: CinemaRemoteCommand) {
+        switch cmd.kind {
+        case .toggleHUD:
+            showFullScreenHUD.toggle()
+        case .toggleNightMode:
+            appearanceMode = (appearanceMode == .night) ? .day : .night
+        case .dimDelta:
+            let delta = cmd.numericValue ?? 0.1
+            dimLevel = min(max(dimLevel + delta, 0), 0.72)
+        case .openSection:
+            if let raw = cmd.stringValue, let target = AppSection(rawValue: raw) {
+                activeSection = target
+            }
+        case .playPause:
+            if activeVideoItem != nil {
+                onCinemaRemoteCommand?(cmd)
+            } else {
+                audio.togglePlayPause()
+            }
+        default:
+            onCinemaRemoteCommand?(cmd)
+        }
+        broadcastPlaybackStatus()
+    }
+
+    private func handleVoiceAction(_ action: VoiceAction) {
+        switch action {
+        case .home: activeSection = .home
+        case .navigation: activeSection = .navigation
+        case .performance: activeSection = .performance
+        case .hud:
+            activeSection = .performance
+            showFullScreenHUD = true
+        case .cinema: activeSection = .cinema
+        case .music: activeSection = .music
+        case .nightMode: appearanceMode = .night
+        case .playPause:
+            handleRemoteCommand(CinemaRemoteCommand(kind: .playPause))
+        case .diagnostics: activeSection = .diagnostics
+        }
+    }
+
+    public func broadcastPlaybackStatus(
+        title: String? = nil,
+        subtitle: String? = nil,
+        isPlaying: Bool? = nil,
+        currentTime: Double? = nil,
+        duration: Double? = nil,
+        subtitleEnabled: Bool? = nil,
+        subtitleOffset: Double? = nil,
+        touchLocked: Bool? = nil
+    ) {
+        let status = PlaybackStatusPayload(
+            title: title ?? activeVideoItem?.displayTitle ?? audio.currentAudioTitle,
+            subtitle: subtitle ?? (activeVideoItem != nil ? "Cinema Player" : audio.currentRouteDescription),
+            isPlaying: isPlaying ?? audio.isPlayingLocalAudio,
+            currentTime: currentTime ?? audio.currentAudioTime,
+            duration: duration ?? audio.currentAudioDuration,
+            subtitleEnabled: subtitleEnabled ?? true,
+            subtitleOffset: subtitleOffset ?? 0,
+            dimLevel: dimLevel,
+            touchLocked: touchLocked ?? false,
+            activeSection: activeSection.rawValue
+        )
+        linkServer.send(.playbackStatus(status))
+    }
+
+    public func openExternalURL(primary: String, fallback: String) {
+        guard let primaryURL = URL(string: primary) else { return }
+        UIApplication.shared.open(primaryURL, options: [:]) { success in
+            if !success, let fallbackURL = URL(string: fallback), fallbackURL != primaryURL {
+                UIApplication.shared.open(fallbackURL)
+            }
+        }
+    }
+
+    public func runCapabilityProbe() {
+        network.runListenerProbe()
+        network.startBrowsing()
+        bluetooth.startBLEScan()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self else { return }
+            let netPass = self.network.localListenerProbeStatus.hasPrefix("PASS")
+            let bonjourReady = self.linkServer.isRunning || self.network.bonjourStatus.hasPrefix("Ready")
+            self.carPlayResearch.updateProbeResults(
+                networkPass: netPass,
+                bonjourReady: bonjourReady,
+                btPoweredOn: self.bluetooth.isPoweredOn
+            )
+        }
+    }
+
+    public func resetAllData() {
+        library.resetAllLocalData()
+        dimLevel = 0
+        appearanceMode = .night
+        accentPreset = .nismoCrimson
+        parkedConfirmed = false
+        logger.clear()
+    }
+}

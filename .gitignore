@@ -1,0 +1,38 @@
+# Xcode & Build Artifacts
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+build/
+dist/
+*.ipa
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.hmap
+*.xccheckout
+*.scmblueprint
+
+# Signing & Secrets (NEVER COMMIT)
+*.p12
+*.mobileprovision
+*.provisionprofile
+*.cer
+*.crt
+*.p7b
+*.x963
+*.pk8
+*.pem
+*.key
+.env
+.env.*
+secrets/
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+Desktop.ini
+__pycache__/
+*.pyc

@@ -1,0 +1,336 @@
+import MapKit
+import SwiftUI
+import UIKit
+
+public struct LinkHomeView: View {
+    @StateObject private var client = AltimaLinkClient()
+    @StateObject private var gps = PhoneGPSBroadcaster()
+
+    @State private var manualIP = ""
+    @State private var castURL = ""
+    @State private var castTitle = ""
+    @State private var placeQuery = ""
+    @State private var placeResults: [MKMapItem] = []
+
+    private let bg = Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255)
+    private let card = Color(red: 21 / 255, green: 24 / 255, blue: 30 / 255)
+    private let accent = Color(red: 224 / 255, green: 58 / 255, blue: 62 / 255)
+
+    public var body: some View {
+        TabView {
+            connectTab
+                .tabItem { Label("Connect", systemImage: "iphone.radiowaves.left.and.right") }
+            remoteTab
+                .tabItem { Label("Remote", systemImage: "appletvremote.gen4.fill") }
+            castTab
+                .tabItem { Label("Cast & Send", systemImage: "square.and.arrow.up.fill") }
+            diagnosticsTab
+                .tabItem { Label("Logs", systemImage: "waveform.path.ecg") }
+        }
+        .tint(accent)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            gps.onTelemetry = { payload in
+                client.send(.telemetry(payload))
+            }
+            client.startDiscovery()
+        }
+    }
+
+    private var connectTab: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    // Status Header
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Circle()
+                                .fill(client.connectedHostName != nil ? Color.green : Color.orange)
+                                .frame(width: 10, height: 10)
+                            Text(client.connectedHostName ?? "Not Connected")
+                                .font(.headline)
+                            Spacer()
+                            if client.connectedHostName != nil {
+                                Button("Disconnect") { client.disconnect() }
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Text("State: \(client.stateMachine.currentState.rawValue)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                    // GPS Bridge Toggle
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "location.fill").foregroundStyle(accent)
+                            Text("Live GPS Bridge → iPad").font(.headline)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { gps.isBroadcasting },
+                                set: { _ in gps.toggle() }
+                            ))
+                            .labelsHidden()
+                        }
+                        HStack {
+                            Text(String(format: "%.1f km/h", gps.lastSpeedKMH)).font(.title3.bold().monospacedDigit())
+                            Spacer()
+                            Text(String(format: "±%.0f m · %d fixes", gps.lastAccuracyMeters, gps.sentFixCount))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                    // Discovered iPads
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Discovered ALTIMA OS").font(.headline)
+                            Spacer()
+                            Button("Rescan") { client.startDiscovery() }.font(.caption.bold())
+                        }
+                        if client.discoveredHeadUnits.isEmpty {
+                            Text("Open ALTIMA OS on your iPad on the same Wi-Fi or Hotspot.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(client.discoveredHeadUnits) { unit in
+                            Button {
+                                client.connect(to: unit)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "ipad.landscape").foregroundStyle(accent)
+                                    Text(unit.name).font(.subheadline.bold()).foregroundStyle(.white)
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                }
+                                .padding()
+                                .background(RoundedRectangle(cornerRadius: 12).fill(bg))
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                    // Manual IP Fallback
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Manual IP Connect").font(.headline)
+                        HStack {
+                            TextField("e.g. 172.20.10.2", text: $manualIP)
+                                .keyboardType(.decimalPad)
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                            Button("Connect") { client.connectManually(host: manualIP) }
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(accent))
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                }
+                .padding()
+            }
+            .background(bg)
+            .navigationTitle("ALTIMA Link")
+        }
+    }
+
+    private var remoteTab: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                VStack(spacing: 4) {
+                    Text(client.lastStatus?.title ?? "Ready for Cinema Remote")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(client.lastStatus?.subtitle ?? "Connect to ALTIMA OS on iPad")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                // Main transport cluster
+                HStack(spacing: 24) {
+                    remoteCircle("backward.end.fill") { sendCmd(.previousEpisode) }
+                    remoteCircle("gobackward.10") { sendCmd(.seekDelta, num: -10) }
+                    Button { sendCmd(.playPause) } label: {
+                        Image(systemName: (client.lastStatus?.isPlaying == true) ? "pause.fill" : "play.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.white)
+                            .frame(width: 82, height: 82)
+                            .background(Circle().fill(accent))
+                    }
+                    remoteCircle("goforward.10") { sendCmd(.seekDelta, num: 10) }
+                    remoteCircle("forward.end.fill") { sendCmd(.nextEpisode) }
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    remoteTile("Subtitles", icon: "captions.bubble.fill") { sendCmd(.toggleSubtitles) }
+                    remoteTile("Touch Lock", icon: "lock.fill") { sendCmd(.toggleTouchLock) }
+                    remoteTile("Sync -0.5s", icon: "minus.circle") { sendCmd(.subtitleOffsetDelta, num: -0.5) }
+                    remoteTile("Sync +0.5s", icon: "plus.circle") { sendCmd(.subtitleOffsetDelta, num: 0.5) }
+                    remoteTile("Dim +", icon: "sun.min.fill") { sendCmd(.dimDelta, num: 0.12) }
+                    remoteTile("Dim -", icon: "sun.max.fill") { sendCmd(.dimDelta, num: -0.12) }
+                    remoteTile("HUD Mode", icon: "rectangle.portrait.on.rectangle.portrait.angled.fill") { sendCmd(.toggleHUD) }
+                    remoteTile("Night / Day", icon: "circle.lefthalf.filled") { sendCmd(.toggleNightMode) }
+                }
+
+                Spacer()
+            }
+            .padding()
+            .background(bg)
+            .navigationTitle("Cinema Remote")
+        }
+    }
+
+    private var castTab: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    // Cast URL to Watch Queue
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Cast Video / Zyryn / YouTube Link").font(.headline)
+                        TextField("Title (optional)", text: $castTitle)
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                        TextField("https://...", text: $castURL)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                        HStack {
+                            Button("Send Now") { sendCast(enqueue: false) }
+                                .frame(maxWidth: .infinity).padding(12)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(accent))
+                                .foregroundStyle(.white).bold()
+                            Button("Add to Queue") { sendCast(enqueue: true) }
+                                .frame(maxWidth: .infinity).padding(12)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                                .foregroundStyle(.white).bold()
+                        }
+                        Button("Quick Cast Zyryn App Store Link") {
+                            castTitle = "Zyryn"
+                            castURL = "https://apps.apple.com/app/id6789322932"
+                            sendCast(enqueue: true)
+                        }
+                        .font(.caption.bold())
+                        .foregroundStyle(accent)
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                    // Send Destination to iPad Navigation
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Send Destination → ALTIMA OS").font(.headline)
+                        HStack {
+                            TextField("Search place...", text: $placeQuery)
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                            Button("Search") { searchPlaces() }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(accent))
+                                .foregroundStyle(.white).bold()
+                        }
+                        ForEach(Array(placeResults.enumerated()), id: \.offset) { _, item in
+                            Button {
+                                client.send(.destination(DestinationPayload(
+                                    name: item.name ?? "Destination",
+                                    address: item.placemark.title ?? "",
+                                    latitude: item.placemark.coordinate.latitude,
+                                    longitude: item.placemark.coordinate.longitude
+                                )))
+                            } label: {
+                                HStack {
+                                    Image(systemName: "mappin.circle.fill").foregroundStyle(accent)
+                                    VStack(alignment: .leading) {
+                                        Text(item.name ?? "Place").font(.subheadline.bold()).foregroundStyle(.white)
+                                        Text(item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text("Send").font(.caption.bold()).foregroundStyle(accent)
+                                }
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                            }
+                        }
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                }
+                .padding()
+            }
+            .background(bg)
+            .navigationTitle("Cast & Send")
+        }
+    }
+
+    private var diagnosticsTab: some View {
+        NavigationStack {
+            List(client.logs, id: \.self) { line in
+                Text(line).font(.system(size: 11, design: .monospaced))
+            }
+            .navigationTitle("Link Logs")
+            .toolbar {
+                Button("Copy") {
+                    UIPasteboard.general.string = client.logs.joined(separator: "\n")
+                }
+            }
+        }
+    }
+
+    private func remoteCircle(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(card))
+        }
+    }
+
+    private func remoteTile(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Image(systemName: icon).foregroundStyle(accent)
+                Text(title).font(.subheadline.bold()).foregroundStyle(.white)
+                Spacer()
+            }
+            .padding()
+            .background(RoundedRectangle(cornerRadius: 12).fill(card))
+        }
+    }
+
+    private func sendCmd(_ kind: CinemaRemoteCommandKind, num: Double? = nil) {
+        client.send(.remoteCommand(CinemaRemoteCommand(kind: kind, numericValue: num)))
+    }
+
+    private func sendCast(enqueue: Bool) {
+        let trimmed = castURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let lower = trimmed.lowercased()
+        let platform = lower.contains("youtu") ? "YouTube" : (lower.contains("6789322932") ? "Zyryn" : "Web")
+        let title = castTitle.isEmpty ? platform : castTitle
+        client.send(.castURL(CastURLPayload(urlString: trimmed, title: title, platform: platform, enqueue: enqueue)))
+        castURL = ""
+        castTitle = ""
+    }
+
+    private func searchPlaces() {
+        let q = placeQuery.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        let req = MKLocalSearch.Request()
+        req.naturalLanguageQuery = q
+        MKLocalSearch(request: req).start { resp, _ in
+            Task { @MainActor in
+                placeResults = resp?.mapItems ?? []
+            }
+        }
+    }
+}

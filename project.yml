@@ -1,0 +1,117 @@
+name: ALTIMA-OS
+options:
+  bundleIdPrefix: com.altimaos
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    CODE_SIGNING_ALLOWED: NO
+    CODE_SIGNING_REQUIRED: NO
+    ENABLE_BITCODE: NO
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  ALTIMAOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: ALTIMAOS
+      - path: Shared
+    resources:
+      - path: ALTIMAOS/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.altimaos.infotainment
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    info:
+      path: ALTIMAOS/Configuration/Info.plist
+      properties:
+        CFBundleDisplayName: ALTIMA OS
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - audio
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: "ALTIMA OS uses the local network to pair with ALTIMA Link on your iPhone and enable optional PIN-protected Wi-Fi Drop movie transfers."
+        NSBonjourServices:
+          - _altimalink._tcp
+          - _airplay._tcp
+        NSBluetoothAlwaysUsageDescription: "ALTIMA OS inspects Bluetooth BLE availability for diagnostics and remote accessory awareness."
+        NSLocationWhenInUseUsageDescription: "ALTIMA OS uses location for live maps, speedometer, and trip metrics when local GPS is available."
+        NSMicrophoneUsageDescription: "ALTIMA OS uses the microphone only when you tap the Voice Command button."
+        NSSpeechRecognitionUsageDescription: "ALTIMA OS transcribes short voice commands locally on demand."
+        LSApplicationQueriesSchemes:
+          - youtube
+          - nflx
+          - comgooglemaps
+          - waze
+          - spotify
+          - music
+          - maps
+          - shahid
+          - disneyplus
+
+  ALTIMALink:
+    type: application
+    platform: iOS
+    sources:
+      - path: ALTIMALink
+      - path: Shared
+    resources:
+      - path: ALTIMALink/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.altimaos.link
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    info:
+      path: ALTIMALink/Configuration/Info.plist
+      properties:
+        CFBundleDisplayName: ALTIMA Link
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - location
+        NSLocalNetworkUsageDescription: "ALTIMA Link discovers and connects to ALTIMA OS on your iPad over local Wi-Fi or Personal Hotspot."
+        NSBonjourServices:
+          - _altimalink._tcp
+        NSLocationWhenInUseUsageDescription: "ALTIMA Link sends live GPS coordinates, speed, and heading to your iPad running ALTIMA OS."
+
+  ALTIMAOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ALTIMAOSTests
+    dependencies:
+      - target: ALTIMAOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.altimaos.infotainment.tests
+        GENERATE_INFOPLIST_FILE: YES

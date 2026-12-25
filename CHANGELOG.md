@@ -1,0 +1,13 @@
+# CHANGELOG.md
+
+## [0.1.0] - 2026-12-25
+### Added
+- Phase 0 verified research documentation (`FEASIBILITY.md`, `PROTOCOL_RESEARCH.md`, `OPEN_SOURCE_RESEARCH.md`, `ARCHITECTURE.md`, `API_CAPABILITIES.md`).
+- Engineering, build, install, testing, security, privacy, and troubleshooting docs.
+- Shared Swift protocol and utility layer (`AltimaLinkProtocol`, `ConnectionStateMachine`, `CoordinateMapper`, `SRTSubtitleParser`, `EpisodeGrouper`, `LogRedactor`, `CoreProtocols`).
+- Native iPadOS app `ALTIMAOS` (4:3 OEM dashboard, Arabic RTL/English, MapKit navigation + GPS bridge, Performance & Windshield HUD, Parked Cinema with Zyryn/YouTube/Netflix/Shahid/Apple TV+/Disney+/Safari + Wi-Fi Drop + CinemaPlayerView with Arabic SRT/VTT, 5-band Altima AUX EQ, Voice Commands, Remote Tester, Honest Connections/CarPlay Diagnostics).
+- Native iOS companion app `ALTIMALink` (Bonjour discovery, GPS telemetry bridge, Cinema Remote, Cast & Destination sender).
+- Unit test suite `ALTIMAOSTests`.
+- Pure-Python OEM app icon generator (`Scripts/generate_icons.py`).
+- XcodeGen specification (`project.yml`) and GitHub Actions macOS CI workflow (`.github/workflows/ci.yml`).
+- Windows validation and GitHub push scripts (`Scripts/validate_repo.ps1`, `Scripts/push-to-github.ps1`).

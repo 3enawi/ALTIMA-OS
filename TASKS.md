@@ -1,0 +1,28 @@
+# TASKS.md — ALTIMA OS Roadmap & Checklist
+
+## Phase 0 — Research & Feasibility
+- [x] Verify CarPlay / iAP2 / MFi / BAA protocol constraints
+- [x] Inspect public repositories (`carcast-public`, `tds-car-kit`, `LIVI`, `catplay`, `showcase`, `playport`, `HomePlay`)
+- [x] Identify Zyryn App Store reference (`https://apps.apple.com/app/id6789322932`)
+- [x] Document 20-row Direct CarPlay Feasibility Matrix in `FEASIBILITY.md`
+- [x] Document open-source comparison & licenses in `OPEN_SOURCE_RESEARCH.md`
+
+## Phase 1 — Repository, Governance & Build Pipeline
+- [x] Bootstrap `ALTIMA-OS` repository & Git history
+- [x] Generate OEM 1024×1024 app icons (`ALTIMAOS` + `ALTIMALink`)
+- [x] Author all required engineering, security, privacy, and Windows build docs
+- [ ] Push repository to user's GitHub account
+- [ ] Confirm first green GitHub Actions macOS CI run
+
+## Phase 2 — Physical Device Verification (Pending First IPA)
+- [ ] Install `ALTIMAOS-iPad-Unsigned.ipa` on iPad 8 via `iloader`
+- [ ] Install `ALTIMALink-iPhone-Unsigned.ipa` on iPhone via `iloader`
+- [ ] Execute `DEVICE_TEST_CHECKLIST.md` (Steps 1–19)
+- [ ] Record real memory, thermal, and frame-pacing results in `PERFORMANCE.md`
+
+## Phase 3 — Core Infotainment & Cinema Refinements (Post-Device Test)
+- [ ] Verify Wi-Fi Drop upload speed with real MP4 + Arabic SRT files on Windows → iPad 8
+- [ ] Verify ALTIMA Link GPS Bridge latency over iPhone Personal Hotspot
+- [ ] Verify 5-band Altima AUX EQ presets in Nissan Altima 2013 cabin
+- [ ] Tune Night Mode & Ultra-Dim opacity for real nighttime glare
+- [ ] (Optional Future) Evaluate `LIVI` + `LIVI Link` hardware dongle or BLE OBD-II module

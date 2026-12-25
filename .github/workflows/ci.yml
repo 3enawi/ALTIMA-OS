@@ -1,0 +1,110 @@
+name: ALTIMA OS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS GitHub runner image"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+
+jobs:
+  build-and-test:
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & SDK version
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes available
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run Unit Tests on Auto-Detected iPad Simulator
+        run: |
+          set -o pipefail
+          SIM_ID=$(xcrun simctl list devices available | grep -i "iPad" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/' || true)
+          if [ -z "$SIM_ID" ]; then
+            echo "No iPad simulator found, falling back to first available iPhone simulator."
+            SIM_ID=$(xcrun simctl list devices available | grep -i "iPhone" | head -n 1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          fi
+          echo "Using Simulator ID: $SIM_ID"
+          xcodebuild test \
+            -project ALTIMA-OS.xcodeproj \
+            -scheme ALTIMAOS \
+            -destination "id=$SIM_ID" \
+            -only-testing:ALTIMAOSTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Build Unsigned ARM64 IPA — ALTIMAOS (iPad)
+        run: |
+          set -o pipefail
+          rm -rf build/altimaos Payload ALTIMAOS-iPad-Unsigned.ipa
+          xcodebuild build \
+            -project ALTIMA-OS.xcodeproj \
+            -scheme ALTIMAOS \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$(pwd)/build/altimaos"
+          mkdir -p Payload
+          cp -R "build/altimaos/Release-iphoneos/ALTIMAOS.app" Payload/
+          test -f Payload/ALTIMAOS.app/Info.plist
+          lipo -info Payload/ALTIMAOS.app/ALTIMAOS
+          zip -qry ALTIMAOS-iPad-Unsigned.ipa Payload
+          rm -rf Payload
+
+      - name: Build Unsigned ARM64 IPA — ALTIMALink (iPhone)
+        run: |
+          set -o pipefail
+          rm -rf build/altimalink Payload ALTIMALink-iPhone-Unsigned.ipa
+          xcodebuild build \
+            -project ALTIMA-OS.xcodeproj \
+            -scheme ALTIMALink \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            SYMROOT="$(pwd)/build/altimalink"
+          mkdir -p Payload
+          cp -R "build/altimalink/Release-iphoneos/ALTIMALink.app" Payload/
+          test -f Payload/ALTIMALink.app/Info.plist
+          lipo -info Payload/ALTIMALink.app/ALTIMALink
+          zip -qry ALTIMALink-iPhone-Unsigned.ipa Payload
+          rm -rf Payload
+
+      - name: Upload ALTIMAOS iPad Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALTIMAOS-iPad-Unsigned
+          path: ALTIMAOS-iPad-Unsigned.ipa
+
+      - name: Upload ALTIMALink iPhone Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALTIMALink-iPhone-Unsigned
+          path: ALTIMALink-iPhone-Unsigned.ipa
