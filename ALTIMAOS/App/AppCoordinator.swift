@@ -62,10 +62,21 @@ public struct AppCoordinatorView: View {
                 .environmentObject(env)
         }
         .task {
+            let args = ProcessInfo.processInfo.arguments
+            if let sectionArg = args.first(where: { $0.hasPrefix("--ci-section=") }) {
+                let raw = String(sectionArg.dropFirst("--ci-section=".count))
+                if let matched = AppSection.allCases.first(where: { $0.rawValue.lowercased() == raw.lowercased() }) {
+                    env.activeSection = matched
+                }
+            }
             env.bootServices()
-            try? await Task.sleep(nanoseconds: 750_000_000)
-            withAnimation(.easeOut(duration: 0.3)) {
+            if args.contains("--ci-fast-boot") {
                 showingSplash = false
+            } else {
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                withAnimation(.easeOut(duration: 0.3)) {
+                    showingSplash = false
+                }
             }
         }
         .onChange(of: scenePhase) { _, phase in

@@ -11,11 +11,25 @@
 - **10 App IDs per 7 days**.
 - Restricted/private entitlements cannot be preserved. Both `ALTIMAOS` and `ALTIMALink` use **zero** custom entitlements to avoid signing errors.
 
-## Step-by-Step Installation
-1. Download and unzip `ALTIMAOS-iPad-Unsigned.ipa` and `ALTIMALink-iPhone-Unsigned.ipa` from GitHub Actions Artifacts.
+## Option A (Recommended): Zero-Cable OTA Updates in SideStore
+Add ALTIMA OS once as a custom source in **SideStore** — after that, every new build updates **in place** without deleting the app, losing local movies/settings, or touching a USB cable:
+
+1. Open **SideStore → Browse → Sources → `+`**.
+2. Paste this permanent source URL:
+   ```
+   https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/source.json
+   ```
+3. Install **ALTIMA OS** on your iPad (and **ALTIMA Link** on your iPhone if you want live GPS/heading).
+4. Whenever a new build finishes on GitHub Actions, open SideStore and tap **UPDATE** (same Bundle ID `com.altimaos.infotainment` / `com.altimaos.link` updates over the existing app and keeps your data intact).
+
+> [!TIP]
+> Direct raw `.ipa` downloads (no `.zip` wrapper) are also published on [GitHub Releases](https://github.com/3enawi/ALTIMA-OS/releases) as a backup for `iloader`.
+
+## Option B: Step-by-Step USB Installation (`iloader`)
+1. Download `ALTIMAOS-iPad-Unsigned.ipa` and `ALTIMALink-iPhone-Unsigned.ipa` directly from [GitHub Releases](https://github.com/3enawi/ALTIMA-OS/releases/latest) (or unzip them from GitHub Actions Artifacts).
 2. Enable **Developer Mode** on iPad & iPhone: `Settings > Privacy & Security > Developer Mode` (reboot if prompted).
 3. Connect iPad to Windows PC, unlock, and tap **Trust This Computer**.
-4. Open `iloader`, select `ALTIMAOS-iPad-Unsigned.ipa`, sign with your Apple ID, and install.
+4. Open `iloader`, select `ALTIMAOS-iPad-Unsigned.ipa`, sign with your Apple ID, and install (keep the same Apple ID & Bundle ID to update in place without deleting).
 5. Repeat for `ALTIMALink-iPhone-Unsigned.ipa` on your iPhone (or keep only `ALTIMAOS` if you don't want the companion app).
 6. Do **not** revoke existing SideStore certificates unnecessarily.
 

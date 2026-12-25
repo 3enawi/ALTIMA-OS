@@ -37,9 +37,26 @@ public struct LinkHomeView: View {
                 client.send(.heading(deg), reliable: false)
             }
             client.startDiscovery()
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--ci-autoconnect-localhost") {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    client.connectManually(host: "127.0.0.1", port: AltimaLinkConstants.defaultPort)
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    if client.connectedHostName == nil {
+                        client.connectManually(host: "127.0.0.1", port: AltimaLinkConstants.defaultPort)
+                    }
+                }
+            }
+            if args.contains("--ci-sim-drive") {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    gps.startSimulatedDrive()
+                }
+            }
         }
         .onChange(of: client.connectedHostName) { _, newHost in
-            if newHost != nil && !gps.isBroadcasting && gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted {
+            if newHost != nil && !gps.isSimulatingDrive && !gps.isBroadcasting && gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted {
                 gps.start()
             }
         }
@@ -93,6 +110,30 @@ public struct LinkHomeView: View {
                     }
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 16).fill(card))
+
+                    // Simulated Drive (Test Only)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Image(systemName: "steeringwheel").foregroundStyle(.orange)
+                            Text("Simulated Drive (Test Only)").font(.headline)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { gps.isSimulatingDrive },
+                                set: { _ in gps.toggleSimulatedDrive() }
+                            ))
+                            .tint(.orange)
+                            .labelsHidden()
+                        }
+                        Text("SIMULATION — NOT REAL GPS · Streams a live Sharjah road loop over the real connection to test map motion & 3D chase camera.")
+                            .font(.caption)
+                            .foregroundStyle(gps.isSimulatingDrive ? .orange : .secondary)
+                    }
+                    .padding()
+                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(gps.isSimulatingDrive ? Color.orange.opacity(0.8) : Color.clear, lineWidth: 1)
+                    )
 
                     // Discovered iPads
                     VStack(alignment: .leading, spacing: 10) {

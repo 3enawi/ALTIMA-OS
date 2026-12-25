@@ -115,10 +115,26 @@ public final class AppEnvironment: ObservableObject {
             guard let self else { return }
             self.location.ingestPhoneTelemetry(payload)
             self.weather.updateIfNeeded(for: CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude))
+            if ProcessInfo.processInfo.arguments.contains("--ci-fast-boot") && (self.linkServer.receivedPacketCount <= 2 || self.linkServer.receivedPacketCount % 5 == 0) {
+                self.writeCIProbeSnapshot(lastTelemetry: payload)
+            }
         }
         linkServer.onHeading = { [weak self] degrees in
             self?.location.ingestPhoneHeading(degrees)
         }
+        linkServer.$connectedPeerName
+            .sink { [weak self] peer in
+                guard let self, peer != nil,
+                      ProcessInfo.processInfo.arguments.contains("--ci-fast-boot") else { return }
+                self.writeCIProbeSnapshot(lastTelemetry: nil)
+            }
+            .store(in: &cancellables)
+        location.$currentCoordinate
+            .sink { [weak self] coord in
+                guard let self, let coord, self.location.isSimulatingDrive else { return }
+                self.weather.updateIfNeeded(for: coord)
+            }
+            .store(in: &cancellables)
         linkServer.onDestination = { [weak self] payload in
             guard let self else { return }
             let dest = FavoriteDestination(
@@ -157,12 +173,39 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS v0.3.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.3.1 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()
         network.startBrowsing()
         linkServer.connectToHotspotHostIfNeeded(localIPv4: network.primaryIPv4)
+        if ProcessInfo.processInfo.arguments.contains("--ci-fast-boot") {
+            writeCIProbeSnapshot(lastTelemetry: nil)
+        }
+    }
+
+    private func writeCIProbeSnapshot(lastTelemetry: TelemetryPayload?) {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let fileURL = docs.appendingPathComponent("ci_probe.json")
+        let coord = lastTelemetry.map { ($0.latitude, $0.longitude) }
+            ?? location.currentCoordinate.map { ($0.latitude, $0.longitude) }
+        let speedKMH = lastTelemetry.map { max(0, $0.speedMPS * 3.6) } ?? location.currentSpeedKMH
+        let heading = lastTelemetry.map { $0.courseDegrees } ?? location.headingDegrees
+        let payload: [String: Any] = [
+            "connectedPeer": linkServer.connectedPeerName ?? "",
+            "transport": linkServer.activeTransportLabel,
+            "receivedPackets": linkServer.receivedPacketCount,
+            "lastSpeedKMH": speedKMH,
+            "lastHeading": heading,
+            "latitude": coord?.0 ?? 0,
+            "longitude": coord?.1 ?? 0,
+            "source": location.source.rawValue,
+            "state": linkServer.stateMachine.currentState.rawValue,
+            "timestamp": ISO8601DateFormatter().string(from: Date())
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
     }
 
     public func handleAppBecameActive() {

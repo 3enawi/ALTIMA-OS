@@ -301,12 +301,13 @@ public struct DarkMapKitView: UIViewRepresentable {
             let headAlpha = min(1.0, dt * 12.0)
             renderedHeading = (renderedHeading + deltaAngle * headAlpha + 360).truncatingRemainder(dividingBy: 360)
 
-            // Move puck + rotate vision cone directly on UIKit main thread (ZERO SwiftUI redraw!)
+            // Move puck + rotate vision cone relative to camera heading (prevents 2x spin in 3D heading-up mode)
+            let relativeDeg = renderedHeading - mapView.camera.heading
             if let existing = vehicleAnnotation {
                 existing.coordinate = nextCoord
                 existing.heading = renderedHeading
                 if let view = mapView.view(for: existing) {
-                    view.transform = CGAffineTransform(rotationAngle: CGFloat(renderedHeading * .pi / 180.0))
+                    view.transform = CGAffineTransform(rotationAngle: CGFloat(relativeDeg * .pi / 180.0))
                 }
             } else {
                 ensureAnnotation(at: nextCoord, heading: renderedHeading)
@@ -317,10 +318,11 @@ public struct DarkMapKitView: UIViewRepresentable {
                 lastCameraSyncTime = now
                 isProgrammaticCameraMove = true
                 if parent.isNavigating3D {
+                    let lookAhead = Self.offsetCoordinate(from: nextCoord, distanceMeters: 85.0, bearingDegrees: renderedHeading)
                     let cam = MKMapCamera(
-                        lookingAtCenter: nextCoord,
-                        fromDistance: 460,
-                        pitch: 56,
+                        lookingAtCenter: lookAhead,
+                        fromDistance: 420,
+                        pitch: 58,
                         heading: renderedHeading
                     )
                     mapView.setCamera(cam, animated: false)
@@ -330,11 +332,20 @@ public struct DarkMapKitView: UIViewRepresentable {
             }
         }
 
+        private static func offsetCoordinate(from coord: CLLocationCoordinate2D, distanceMeters: Double, bearingDegrees: Double) -> CLLocationCoordinate2D {
+            let rad = bearingDegrees * .pi / 180.0
+            let dLat = (distanceMeters * cos(rad)) / 111_320.0
+            let cosLat = max(0.1, cos(coord.latitude * .pi / 180.0))
+            let dLon = (distanceMeters * sin(rad)) / (111_320.0 * cosLat)
+            return CLLocationCoordinate2D(latitude: coord.latitude + dLat, longitude: coord.longitude + dLon)
+        }
+
         func snapCameraToVehicle(animated: Bool) {
             guard let mapView, let coord = renderedCoord ?? targetCoord else { return }
             isProgrammaticCameraMove = true
             if parent.isNavigating3D {
-                let cam = MKMapCamera(lookingAtCenter: coord, fromDistance: 460, pitch: 56, heading: renderedHeading)
+                let lookAhead = Self.offsetCoordinate(from: coord, distanceMeters: 85.0, bearingDegrees: renderedHeading)
+                let cam = MKMapCamera(lookingAtCenter: lookAhead, fromDistance: 420, pitch: 58, heading: renderedHeading)
                 mapView.setCamera(cam, animated: animated)
             } else {
                 let region = MKCoordinateRegion(center: coord, latitudinalMeters: 950, longitudinalMeters: 950)
@@ -406,7 +417,8 @@ public struct DarkMapKitView: UIViewRepresentable {
                     cg.addPath(chevron.cgPath)
                     cg.fillPath()
                 }
-                view.transform = CGAffineTransform(rotationAngle: CGFloat(vehicle.heading * .pi / 180.0))
+                let relativeDeg = vehicle.heading - mapView.camera.heading
+                view.transform = CGAffineTransform(rotationAngle: CGFloat(relativeDeg * .pi / 180.0))
                 return view
             }
             return nil
@@ -684,6 +696,26 @@ public struct NavigationDriveView: View {
                     VStack(alignment: .trailing, spacing: 8) {
                         HStack(spacing: 6) {
                             Button {
+                                env.location.toggleSimulatedDrive()
+                                if env.location.isSimulatingDrive {
+                                    isFollowingUser = true
+                                    isNavigating3D = true
+                                }
+                            } label: {
+                                Text(env.location.isSimulatingDrive ? "STOP" : "SIM")
+                                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                                    .foregroundStyle(env.location.isSimulatingDrive ? Color.black : Color.orange)
+                                    .frame(width: 50, height: 40)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .fill(env.location.isSimulatingDrive ? Color.orange : palette.surface.opacity(0.92))
+                                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(env.location.isSimulatingDrive ? Color.orange : Color.orange.opacity(0.6), lineWidth: 1))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(env.language == .arabic ? "تجربة قيادة محاكاة" : "Simulated Test Drive")
+
+                            Button {
                                 isFollowingUser = true
                                 isNavigating3D.toggle()
                             } label: {
@@ -761,6 +793,43 @@ public struct NavigationDriveView: View {
                 }
             }
             .padding(14)
+
+            if env.location.isSimulatingDrive {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "steeringwheel")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.black)
+                        Text(env.language == .arabic ? "وضع محاكاة القيادة (اختبار فقط — ليس GPS حقيقي)" : "SIMULATED DRIVE · NOT REAL GPS")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .foregroundStyle(.black)
+                        Button {
+                            env.location.stopSimulatedDrive()
+                        } label: {
+                            Text(env.language == .arabic ? "إيقاف" : "STOP")
+                                .font(.system(size: 10, weight: .black, design: .monospaced))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Color.black))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.orange))
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
+                    .padding(.top, 12)
+                    Spacer()
+                }
+                .allowsHitTesting(true)
+            }
+        }
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--ci-nav-3d") {
+                isFollowingUser = true
+                isNavigating3D = true
+            }
         }
         .onChange(of: env.selectedDestination) { _, newDest in
             if let newDest { calculateRoute(to: newDest) }

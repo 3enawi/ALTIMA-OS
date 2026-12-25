@@ -324,7 +324,11 @@ public final class AltimaLinkServer: ObservableObject, SessionTransport {
             if stateMachine.currentState != .streaming {
                 stateMachine.transition(to: .streaming, reason: "Live GPS via \(transport)")
             }
-            lastMessageSummary = String(format: "GPS %.0f km/h", max(0, payload.speedMPS * 3.6))
+            let speedKMH = max(0, payload.speedMPS * 3.6)
+            lastMessageSummary = String(format: "GPS %.0f km/h", speedKMH)
+            if receivedPacketCount == 1 || receivedPacketCount % 10 == 0 {
+                logger.info("AltimaLink", "Telemetry milestone: \(receivedPacketCount) packets, speed=\(String(format: "%.1f", speedKMH)) km/h via \(transport)")
+            }
             onTelemetry?(payload)
         case let .heading(deg):
             onHeading?(deg)

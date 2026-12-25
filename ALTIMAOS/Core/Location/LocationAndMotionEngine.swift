@@ -6,6 +6,7 @@ import Foundation
 public enum TelemetrySource: String {
     case iphoneBridge = "ALTIMA Link GPS"
     case ipadLocal = "iPad Local GPS"
+    case simulatedDrive = "SIMULATED DRIVE (TEST)"
     case unavailable = "No GPS Signal"
 }
 
@@ -18,6 +19,7 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
     @Published public private(set) var altitudeMeters: Double = 0
     @Published public private(set) var accuracyMeters: Double = 0
     @Published public private(set) var source: TelemetrySource = .unavailable
+    @Published public private(set) var isSimulatingDrive: Bool = false
 
     // Trip computer (derived from GPS only — not vehicle CAN bus)
     @Published public private(set) var tripDistanceKM: Double = 0
@@ -47,6 +49,8 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
     private let motionManager = CMMotionManager()
     private var lastIPhoneFixDate: Date?
     private var lastTripCoordinate: CLLocation?
+    private var simTimer: Timer?
+    private var driveSimulator = DriveRouteSimulator()
     private let logger: DiagnosticLogger
 
     public init(logger: DiagnosticLogger) {
@@ -76,7 +80,69 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
         locationManager.stopUpdatingHeading()
     }
 
+    public func toggleSimulatedDrive() {
+        if isSimulatingDrive {
+            stopSimulatedDrive()
+        } else {
+            startSimulatedDrive()
+        }
+    }
+
+    public func startSimulatedDrive() {
+        stopSimulatedDrive()
+        driveSimulator.reset()
+        isSimulatingDrive = true
+        source = .simulatedDrive
+        emitSimulatedDriveStep(deltaSeconds: 0.2)
+        simTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.emitSimulatedDriveStep(deltaSeconds: 0.2)
+            }
+        }
+        logger.info("Simulation", "Started TEST DRIVE simulation (not real GPS).")
+    }
+
+    public func stopSimulatedDrive() {
+        simTimer?.invalidate()
+        simTimer = nil
+        if isSimulatingDrive {
+            isSimulatingDrive = false
+            source = lastIPhoneFixDate != nil ? .iphoneBridge : .unavailable
+            logger.info("Simulation", "Stopped TEST DRIVE simulation.")
+        }
+    }
+
+    private func emitSimulatedDriveStep(deltaSeconds: TimeInterval) {
+        let payload = driveSimulator.advance(by: deltaSeconds)
+        source = .simulatedDrive
+        let coord = CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)
+        let speedKMH = max(0, payload.speedMPS * 3.6)
+        let heading = payload.courseDegrees >= 0 ? payload.courseDegrees : headingDegrees
+        livePoseSubject.send(
+            LiveVehiclePose(
+                latitude: payload.latitude,
+                longitude: payload.longitude,
+                speedMPS: max(0, payload.speedMPS),
+                headingDegrees: heading,
+                timestamp: payload.timestamp
+            )
+        )
+        updateNavigationMetrics(
+            coordinate: coord,
+            speedKMH: speedKMH,
+            course: heading,
+            altitude: payload.altitudeMeters,
+            accuracy: payload.horizontalAccuracy
+        )
+    }
+
     public func ingestPhoneTelemetry(_ payload: TelemetryPayload) {
+        if isSimulatingDrive {
+            simTimer?.invalidate()
+            simTimer = nil
+            isSimulatingDrive = false
+            logger.info("Simulation", "Stopped local TEST DRIVE simulation because companion telemetry arrived.")
+        }
         lastIPhoneFixDate = Date()
         source = .iphoneBridge
         let coord = CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)
@@ -227,6 +293,7 @@ extension LocationAndMotionEngine: CLLocationManagerDelegate {
         guard let latest = locations.last else { return }
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if self.isSimulatingDrive { return }
             // Prefer iPhone GPS bridge if fresh (< 4s old)
             if let phoneDate = self.lastIPhoneFixDate, Date().timeIntervalSince(phoneDate) < 4.0 {
                 return
@@ -256,6 +323,7 @@ extension LocationAndMotionEngine: CLLocationManagerDelegate {
         let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         Task { @MainActor [weak self] in
             guard let self else { return }
+            if self.isSimulatingDrive { return }
             if let phoneDate = self.lastIPhoneFixDate, Date().timeIntervalSince(phoneDate) < 4.0 {
                 return
             }

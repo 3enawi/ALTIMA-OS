@@ -1,0 +1,32 @@
+{
+  "$schema": "https://github.com/SideStore/sidestore-source-types/raw/main/schema.json",
+  "name": "ALTIMA OS",
+  "subtitle": "Direct OTA updates for ALTIMA OS & ALTIMA Link",
+  "identifier": "com.altimaos.source",
+  "sourceURL": "https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/source.json",
+  "apps": [
+    {
+      "name": "ALTIMA OS",
+      "bundleIdentifier": "com.altimaos.infotainment",
+      "developerName": "ALTIMA OS",
+      "subtitle": "Native iPad Automotive Infotainment & Parked Cinema",
+      "localizedDescription": "Native iPadOS automotive dashboard and Parked Cinema built for iPad 8th Gen. Includes a 60 FPS decoupled MapKit navigation engine, MultipeerConnectivity + Hotspot auto-link, weather overlay, in-app theater WebView, and local media player. Note: Direct wireless Apple CarPlay is NOT supported on stock iPadOS without restricted Apple entitlements.",
+      "iconURL": "https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/ALTIMAOS/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#E03A2E",
+      "category": "utilities",
+      "versions": []
+    },
+    {
+      "name": "ALTIMA Link",
+      "bundleIdentifier": "com.altimaos.link",
+      "developerName": "ALTIMA OS",
+      "subtitle": "iPhone GPS, Heading & Telemetry Companion",
+      "localizedDescription": "Companion app for iPhone that streams live GPS coordinates, speed, and compass heading to ALTIMA OS on your iPad over MultipeerConnectivity (AWDL/Bluetooth), Personal Hotspot gateway (172.20.10.1), or local Wi-Fi.",
+      "iconURL": "https://raw.githubusercontent.com/3enawi/ALTIMA-OS/main/ALTIMALink/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#E03A2E",
+      "category": "utilities",
+      "versions": []
+    }
+  ],
+  "news": []
+}

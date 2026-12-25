@@ -26,6 +26,14 @@ public struct DiagnosticsCenterView: View {
                         .padding(.vertical, 10)
                         .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
                 }
+                Button { env.location.toggleSimulatedDrive() } label: {
+                    Label(env.location.isSimulatingDrive ? "Stop Sim" : "Test Drive Sim", systemImage: "steeringwheel")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(env.location.isSimulatingDrive ? .black : .orange)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(env.location.isSimulatingDrive ? Color.orange : palette.surfaceElevated))
+                }
                 Button {
                     UIPasteboard.general.string = env.logger.exportRedactedReport(maskIPv4: true)
                     copiedBanner = true

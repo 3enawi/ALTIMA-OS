@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 public final class PhoneGPSBroadcaster: NSObject, ObservableObject {
     @Published public private(set) var isBroadcasting: Bool = false
+    @Published public private(set) var isSimulatingDrive: Bool = false
     @Published public private(set) var lastSpeedKMH: Double = 0
     @Published public private(set) var lastHeadingDegrees: Double = 0
     @Published public private(set) var lastAccuracyMeters: Double = 0
@@ -15,6 +16,8 @@ public final class PhoneGPSBroadcaster: NSObject, ObservableObject {
 
     private let manager = CLLocationManager()
     private var lastHeadingSentAt: Date = .distantPast
+    private var simTimer: Timer?
+    private var driveSimulator = DriveRouteSimulator()
 
     public override init() {
         super.init()
@@ -33,6 +36,7 @@ public final class PhoneGPSBroadcaster: NSObject, ObservableObject {
     }
 
     public func start() {
+        stopSimulatedDrive()
         if authorizationStatus == .notDetermined {
             manager.requestWhenInUseAuthorization()
         }
@@ -42,9 +46,51 @@ public final class PhoneGPSBroadcaster: NSObject, ObservableObject {
     }
 
     public func stop() {
+        stopSimulatedDrive()
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
         isBroadcasting = false
+    }
+
+    public func toggleSimulatedDrive() {
+        if isSimulatingDrive {
+            stopSimulatedDrive()
+        } else {
+            startSimulatedDrive()
+        }
+    }
+
+    public func startSimulatedDrive() {
+        stopSimulatedDrive()
+        manager.stopUpdatingLocation()
+        manager.stopUpdatingHeading()
+        isBroadcasting = false
+        driveSimulator.reset()
+        isSimulatingDrive = true
+        emitSimulatedStep(deltaSeconds: 0.2)
+        simTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.emitSimulatedStep(deltaSeconds: 0.2)
+            }
+        }
+    }
+
+    public func stopSimulatedDrive() {
+        simTimer?.invalidate()
+        simTimer = nil
+        isSimulatingDrive = false
+    }
+
+    private func emitSimulatedStep(deltaSeconds: TimeInterval) {
+        let payload = driveSimulator.advance(by: deltaSeconds)
+        lastSpeedKMH = max(0, payload.speedMPS * 3.6)
+        lastHeadingDegrees = payload.courseDegrees >= 0 ? payload.courseDegrees : lastHeadingDegrees
+        lastAccuracyMeters = 5.0
+        sentFixCount += 1
+        onTelemetry?(payload)
+        if payload.courseDegrees >= 0 {
+            onHeading?(payload.courseDegrees)
+        }
     }
 }
 

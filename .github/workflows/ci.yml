@@ -20,6 +20,8 @@ jobs:
   build-and-test:
     runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 35
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -53,6 +55,27 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
+      - name: Dual-Simulator Live Drive Test & Screenshots
+        run: |
+          chmod +x Scripts/ci_dual_sim_test.sh
+          bash Scripts/ci_dual_sim_test.sh
+
+      - name: Upload Dual-Simulator Videos & Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dual-Simulator-Drive-Preview
+          path: sim-artifacts/
+
+      - name: Upload Appetize.io Simulator Builds
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Appetize-Simulator-Builds
+          path: |
+            ALTIMAOS-iPad-Simulator.zip
+            ALTIMALink-iPhone-Simulator.zip
+
       - name: Build Unsigned ARM64 IPA — ALTIMAOS (iPad)
         run: |
           set -o pipefail
@@ -70,6 +93,7 @@ jobs:
             SYMROOT="$(pwd)/build/altimaos"
           mkdir -p Payload
           cp -R "build/altimaos/Release-iphoneos/ALTIMAOS.app" Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Payload/ALTIMAOS.app/Info.plist
           test -f Payload/ALTIMAOS.app/Info.plist
           lipo -info Payload/ALTIMAOS.app/ALTIMAOS
           zip -qry ALTIMAOS-iPad-Unsigned.ipa Payload
@@ -92,6 +116,7 @@ jobs:
             SYMROOT="$(pwd)/build/altimalink"
           mkdir -p Payload
           cp -R "build/altimalink/Release-iphoneos/ALTIMALink.app" Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Payload/ALTIMALink.app/Info.plist
           test -f Payload/ALTIMALink.app/Info.plist
           lipo -info Payload/ALTIMALink.app/ALTIMALink
           zip -qry ALTIMALink-iPhone-Unsigned.ipa Payload
@@ -108,3 +133,53 @@ jobs:
         with:
           name: ALTIMALink-iPhone-Unsigned
           path: ALTIMALink-iPhone-Unsigned.ipa
+
+      - name: Publish GitHub Release & Update SideStore source.json
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -n 1 | sed -E 's/.*MARKETING_VERSION:\s*"?([^" ]+)"?.*/\1/')
+          TAG="v${VERSION}-b${RUN_NUMBER}"
+          RELEASE_DATE=$(date -u +%Y-%m-%d)
+          echo "Publishing release ${TAG} (version=${VERSION}, build=${RUN_NUMBER}, date=${RELEASE_DATE})"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ALTIMAOS-iPad-Unsigned.ipa ALTIMALink-iPhone-Unsigned.ipa --clobber
+          else
+            gh release create "$TAG" \
+              ALTIMAOS-iPad-Unsigned.ipa \
+              ALTIMALink-iPhone-Unsigned.ipa \
+              --title "ALTIMA OS ${TAG}" \
+              --notes "Automated unsigned ARM64 IPAs for SideStore OTA updates & iloader." \
+              --latest
+          fi
+
+          IOS_URL="https://github.com/${REPO}/releases/download/${TAG}/ALTIMAOS-iPad-Unsigned.ipa"
+          LINK_URL="https://github.com/${REPO}/releases/download/${TAG}/ALTIMALink-iPhone-Unsigned.ipa"
+
+          python3 Scripts/update_sidestore_source.py \
+            --source source.json \
+            --repo "${REPO}" \
+            --version "${VERSION}" \
+            --build-version "${RUN_NUMBER}" \
+            --date "${RELEASE_DATE}" \
+            --ios-ipa ALTIMAOS-iPad-Unsigned.ipa \
+            --ios-url "${IOS_URL}" \
+            --link-ipa ALTIMALink-iPhone-Unsigned.ipa \
+            --link-url "${LINK_URL}" \
+            --notes "ALTIMA OS ${TAG} — Update in place via SideStore (no delete required)."
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          if git diff --cached --quiet; then
+            echo "source.json unchanged, nothing to commit."
+          else
+            git commit -m "chore(source): publish ${TAG} to SideStore source.json [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
