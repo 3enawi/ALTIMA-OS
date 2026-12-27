@@ -30,7 +30,7 @@ public struct PersistentDockView: View {
                 .buttonStyle(.plain)
             }
             Menu {
-                ForEach([AppSection.performance, .connections, .diagnostics, .settings]) { section in
+                ForEach([AppSection.performance, .connections, .settings, .diagnostics]) { section in
                     Button { selectedSection = section } label: {
                         Label(l10n.label(for: section), systemImage: section.iconName)
                     }
@@ -79,9 +79,9 @@ public struct PersistentDockView: View {
 
     private func shortLabel(for section: AppSection) -> String {
         switch section {
-        case .home: return l10n.lang == .arabic ? "الخريطة" : "MAP"
-        case .cinema: return l10n.lang == .arabic ? "سينما" : "CINEMA"
-        case .music: return l10n.lang == .arabic ? "صوت" : "AUDIO"
+        case .home: return l10n.lang == .arabic ? "القيادة" : "Drive"
+        case .cinema: return l10n.lang == .arabic ? "السينما" : "Cinema"
+        case .music: return l10n.lang == .arabic ? "الصوت" : "Audio"
         case .performance: return l10n.lang == .arabic ? "HUD" : "HUD"
         case .connections: return l10n.lang == .arabic ? "الربط" : "LINK"
         case .diagnostics: return l10n.lang == .arabic ? "تشخيص" : "DIAG"

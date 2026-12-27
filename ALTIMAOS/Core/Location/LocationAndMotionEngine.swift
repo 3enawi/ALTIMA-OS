@@ -141,6 +141,8 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
               let lastIPhoneFixDate, now.timeIntervalSince(lastIPhoneFixDate) > 5 else { return }
         source = .unavailable
         currentSpeedKMH = 0
+        lastTripCoordinate = nil
+        if accelTimerArmed || accelTimerRunning { cancelAccelTimer() }
     }
 
     public func ingestPhoneTelemetry(_ payload: TelemetryPayload) {
@@ -204,6 +206,11 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
         if course >= 0 { headingDegrees = course }
         altitudeMeters = altitude
         accuracyMeters = accuracy
+        if source == .simulatedDrive {
+            lastTripCoordinate = nil
+            if accelTimerArmed || accelTimerRunning { cancelAccelTimer() }
+            return
+        }
         if speedKMH > maxSpeedKMH { maxSpeedKMH = speedKMH }
 
         let loc = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)

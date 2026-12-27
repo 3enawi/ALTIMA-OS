@@ -152,6 +152,7 @@ public final class CinemaLibraryStore: ObservableObject {
         didSet { saveJSON(favorites, key: Keys.favorites) }
     }
 
+    public var lastWatchedFilename: String? { UserDefaults.standard.string(forKey: "altima.cinema.lastWatched") }
     private var resumePositions: [String: Double] = [:]
     private let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
     private let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "flac"]
@@ -369,12 +370,22 @@ public final class CinemaLibraryStore: ObservableObject {
     public func importFile(from sourceURL: URL) {
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer { if accessed { sourceURL.stopAccessingSecurityScopedResource() } }
-        let dest = Self.libraryDirectory.appendingPathComponent(sourceURL.lastPathComponent)
+        let manager = FileManager.default
+        let root = Self.libraryDirectory
+        let original = root.appendingPathComponent(sourceURL.lastPathComponent)
+        guard sourceURL.standardizedFileURL != original.standardizedFileURL else { rescan(); return }
+        var dest = original
+        var counter = 2
+        while manager.fileExists(atPath: dest.path) {
+            let stem = original.deletingPathExtension().lastPathComponent
+            dest = root.appendingPathComponent("\(stem) (\(counter))").appendingPathExtension(original.pathExtension)
+            counter += 1
+        }
+        let temporary = root.appendingPathComponent(".import-" + UUID().uuidString)
+        defer { try? manager.removeItem(at: temporary) }
         do {
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try FileManager.default.removeItem(at: dest)
-            }
-            try FileManager.default.copyItem(at: sourceURL, to: dest)
+            try manager.copyItem(at: sourceURL, to: temporary)
+            try manager.moveItem(at: temporary, to: dest)
             rescan()
             logger.info("CinemaLibrary", "Imported \(sourceURL.lastPathComponent)")
         } catch {
@@ -393,6 +404,8 @@ public final class CinemaLibraryStore: ObservableObject {
     }
 
     public func saveResumePosition(for filename: String, seconds: Double) {
+        guard !filename.isEmpty, seconds.isFinite, items.contains(where: { $0.filename == filename }) else { return }
+        UserDefaults.standard.set(filename, forKey: "altima.cinema.lastWatched")
         resumePositions[filename] = max(0, seconds)
         saveJSON(resumePositions, key: Keys.resumes)
         if let idx = items.firstIndex(where: { $0.filename == filename }) {
@@ -428,6 +441,7 @@ public final class CinemaLibraryStore: ObservableObject {
         UserDefaults.standard.removeObject(forKey: Keys.favorites)
         UserDefaults.standard.removeObject(forKey: Keys.resumes)
         resumePositions = [:]
+        UserDefaults.standard.removeObject(forKey: "altima.cinema.lastWatched")
         shortcuts = Self.defaultShortcuts
         watchQueue = []
         favorites = []

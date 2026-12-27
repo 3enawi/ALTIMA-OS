@@ -184,6 +184,18 @@ public struct TelemetryPayload: Codable, Equatable {
 }
 
 public struct DestinationPayload: Codable, Equatable {
+    public var googleDirectionsURL: URL? {
+        guard latitude.isFinite, longitude.isFinite,
+              (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        var components = URLComponents(string: "https://www.google.com/maps/dir/")
+        components?.queryItems = [
+            URLQueryItem(name: "api", value: "1"),
+            URLQueryItem(name: "destination", value: "\(latitude),\(longitude)"),
+            URLQueryItem(name: "travelmode", value: "driving")
+        ]
+        return components?.url
+    }
+
     public let name: String
     public let address: String
     public let latitude: Double
@@ -222,6 +234,7 @@ public struct CastURLPayload: Codable, Equatable {
 public enum CinemaRemoteCommandKind: String, Codable, Equatable {
     case playPause
     case seekDelta
+    case seekAbsolute
     case requestLibrary
     case playLibraryItem
     case openZyryn
@@ -266,6 +279,7 @@ public struct PlaybackStatusPayload: Codable, Equatable {
     public let touchLocked: Bool
     public let activeSection: String
     public let library: [RemoteMediaItem]?
+    public let volume: Double?
 
     public init(
         title: String,
@@ -278,6 +292,7 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         dimLevel: Double,
         touchLocked: Bool,
         activeSection: String,
+        volume: Double? = nil,
         library: [RemoteMediaItem]? = nil
     ) {
         self.title = title
@@ -291,6 +306,7 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         self.touchLocked = touchLocked
         self.activeSection = activeSection
         self.library = library
+        self.volume = volume
     }
 }
 

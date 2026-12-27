@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Integrated cockpit redesign
+
+- Rebuilt the drive, audio, cinema, companion, connection, settings and trip flows. Added shared Altima artwork, live iPhone remote seeking and gain, local media resume and bidirectional destinations with a Google Maps handoff.
+
 ## Unreleased cockpit redesign
 
 - Added a map and audio layout with a full-map toggle, simplified status and shortcuts, and a top-down sedan marker.

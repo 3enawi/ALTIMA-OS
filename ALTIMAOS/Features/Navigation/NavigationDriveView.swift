@@ -592,6 +592,31 @@ public struct NavigationDriveView: View {
                             .background(machinedPanel(palette: palette, radius: 10))
                         }
 
+                        if let destination = env.selectedDestination {
+                            Menu {
+                                let payload = DestinationPayload(name: destination.name, address: destination.address,
+                                                                 latitude: destination.latitude, longitude: destination.longitude)
+                                Button {
+                                    env.linkServer.send(.destination(payload))
+                                } label: {
+                                    Label(env.translated("إرسال إلى الآيفون", "Send to iPhone"), systemImage: "iphone.and.arrow.forward")
+                                }
+                                .disabled(env.linkServer.connectedPeerName == nil)
+                                if let url = payload.googleDirectionsURL {
+                                    Link(destination: url) {
+                                        Label(env.translated("فتح Google Maps", "Open Google Maps"), systemImage: "arrow.up.right.square")
+                                    }
+                                }
+                            } label: {
+                                Label(destination.name, systemImage: "arrow.up.right.square")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 44)
+                                    .background(machinedPanel(palette: palette, radius: 10))
+                            }
+                        }
+
                         if let routeError {
                             Text(routeError)
                                 .font(.system(size: 11, weight: .medium))

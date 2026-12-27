@@ -4,11 +4,14 @@ import UIKit
 public struct DiagnosticsCenterView: View {
     @EnvironmentObject var env: AppEnvironment
     @State private var copiedBanner = false
+    @State private var showingSensors = false
 
     public var body: some View {
         let palette = env.palette
 
         VStack(spacing: 14) {
+            CockpitHeading(title: env.translated("التشخيص", "Diagnostics"), detail: env.translated("اختبار الاتصال والأداء", "Connection and performance tools"),
+                           icon: "waveform.path.ecg", palette: palette)
             // Live Hardware & Network Metrics Grid
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 statCard("Device", "\(env.health.deviceModel) · \(env.health.systemVersion)", palette: palette)
@@ -53,6 +56,8 @@ public struct DiagnosticsCenterView: View {
                         .padding(.vertical, 10)
                         .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
                 }
+                Button(env.translated("أدوات القياس", "Sensors")) { showingSensors = true }
+                    .buttonStyle(CockpitButtonStyle(palette: palette))
                 Spacer()
                 Text("TCP Probe: \(env.network.localListenerProbeStatus)")
                     .font(.system(size: 12, design: .monospaced))
@@ -73,6 +78,39 @@ public struct DiagnosticsCenterView: View {
             }
         }
         .padding(18)
+        .sheet(isPresented: $showingSensors) {
+            NavigationStack {
+                Form {
+                    Section(env.translated("قياس الحركة", "Motion readings")) {
+                        LabeledContent(env.translated("عرضي", "Lateral"), value: String(format: "%.2f g", env.location.gForceLateral))
+                        LabeledContent(env.translated("طولي", "Longitudinal"), value: String(format: "%.2f g", env.location.gForceLongitudinal))
+                        LabeledContent(env.translated("الذروة", "Peak"), value: String(format: "%.2f g", env.location.peakGForce))
+                        Button(env.translated("معايرة", "Calibrate")) { env.location.calibrateGForce() }
+                    }
+                    Section("0–100 km/h") {
+                        Text(env.translated("قياس تقريبي من GPS لمسار مغلق.", "GPS estimate for closed courses."))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if env.location.accelTimerRunning {
+                            Text(String(format: "%.2f s", env.location.currentAccelElapsed))
+                        } else if env.location.accelTimerArmed {
+                            Text(env.translated("بانتظار الحركة", "Waiting for movement"))
+                        } else if let result = env.location.lastZeroToHundredSeconds {
+                            Text(String(format: "%.2f s", result))
+                        }
+                        if env.location.accelTimerArmed || env.location.accelTimerRunning {
+                            Button(env.translated("إلغاء القياس", "Cancel timing")) { env.location.cancelAccelTimer() }
+                        } else {
+                            Button(env.translated("تهيئة المؤقت", "Arm timer")) { env.location.armAccelTimer() }
+                                .disabled(env.location.source == .unavailable || env.location.source == .simulatedDrive)
+                        }
+                    }
+                }
+                .navigationTitle(env.translated("أدوات القياس", "Sensors"))
+                .toolbar { Button(env.translated("تم", "Done")) { showingSensors = false } }
+            }
+            .onAppear { env.location.startMotionUpdates(thermalState: env.health.thermalState) }
+            .onDisappear { env.location.stopMotionUpdates() }
+        }
     }
 
     private func statCard(_ title: String, _ value: String, palette: AltimaPalette) -> some View {

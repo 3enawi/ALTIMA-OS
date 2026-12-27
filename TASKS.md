@@ -1,5 +1,10 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Integrated redesign follow-up
+
+- [x] Implement coordinated iPad and iPhone flows and the native remote features.
+- [ ] Run the macOS build and dual-simulator tests, then validate AUX and GPS on the actual hardware.
+
 ## Cockpit redesign verification
 
 - [x] Implement the map/audio layout, parked cinema controls and iPhone remote changes.

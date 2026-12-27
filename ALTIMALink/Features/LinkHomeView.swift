@@ -7,6 +7,12 @@ public struct LinkHomeView: View {
     @StateObject private var gps = PhoneGPSBroadcaster()
 
     @State private var manualIP = ""
+    @State private var tab = 0
+    @State private var advanced = false
+    @State private var showLogs = false
+    @State private var seekPosition = 0.0
+    @State private var seeking = false
+    @AppStorage("link.autoShareLocation") private var autoShareLocation = true
     @State private var castURL = ""
     @State private var castTitle = ""
     @State private var placeQuery = ""
@@ -17,16 +23,15 @@ public struct LinkHomeView: View {
     private let accent = Color(red: 224 / 255, green: 58 / 255, blue: 62 / 255)
 
     public var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             connectTab
-                .tabItem { Label("Connect", systemImage: "iphone.radiowaves.left.and.right") }
+                .tabItem { Label("Car", systemImage: "car.side.fill") }.tag(0)
             remoteTab
-                .tabItem { Label("Remote", systemImage: "appletvremote.gen4.fill") }
+                .tabItem { Label("Remote", systemImage: "appletvremote.gen4.fill") }.tag(1)
             castTab
-                .tabItem { Label("Cast & Send", systemImage: "square.and.arrow.up.fill") }
-            diagnosticsTab
-                .tabItem { Label("Logs", systemImage: "waveform.path.ecg") }
+                .tabItem { Label("Send", systemImage: "square.and.arrow.up") }.tag(2)
         }
+        .sheet(isPresented: $showLogs) { diagnosticsTab }
         .tint(accent)
         .preferredColorScheme(.dark)
         .onAppear {
@@ -55,8 +60,14 @@ public struct LinkHomeView: View {
                 }
             }
         }
-        .onChange(of: client.connectedHostName) { _, newHost in
-            if newHost != nil && !gps.isSimulatingDrive && !gps.isBroadcasting && gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted {
+        .onChange(of: client.incomingDestination) { _, destination in
+            if destination != nil { tab = 2 }
+        }
+        .onChange(of: client.connectedHostName) { _, host in
+            if host == nil {
+                if gps.isBroadcasting { gps.toggle() }
+            } else if autoShareLocation && !gps.isSimulatingDrive && !gps.isBroadcasting &&
+                        gps.authorizationStatus != .denied && gps.authorizationStatus != .restricted {
                 gps.start()
             }
         }
@@ -65,129 +76,149 @@ public struct LinkHomeView: View {
     private var connectTab: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    // Status Header
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Circle()
-                                .fill(client.connectedHostName != nil ? Color.green : Color.orange)
-                                .frame(width: 10, height: 10)
-                            Text(client.connectedHostName ?? "Not Connected")
-                                .font(.headline)
-                            Spacer()
-                            if client.connectedHostName != nil {
-                                Button("Disconnect") { client.disconnect() }
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                        Text("Transport: \(client.activeTransportLabel) · State: \(client.stateMachine.currentState.rawValue)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
-
-                    // GPS Bridge Toggle
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Image(systemName: "location.fill").foregroundStyle(accent)
-                            Text("Live GPS Bridge → iPad").font(.headline)
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { gps.isBroadcasting },
-                                set: { _ in gps.toggle() }
-                            ))
-                            .labelsHidden()
-                        }
-                        HStack {
-                            Text(String(format: "%.1f km/h · %.0f°", gps.lastSpeedKMH, gps.lastHeadingDegrees)).font(.title3.bold().monospacedDigit())
-                            Spacer()
-                            Text(String(format: "±%.0f m · %d fixes", gps.lastAccuracyMeters, gps.sentFixCount))
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 20) {
+                    connectionHeader
+                    if client.connectedHostName == nil {
+                        discoveryList
+                    } else {
+                        locationSharing
+                        HStack(spacing: 12) {
+                            action("Remote", icon: "appletvremote.gen4.fill") { tab = 1 }
+                            action("Send destination", icon: "mappin") { tab = 2 }
                         }
                     }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
-
-                    // Simulated Drive (Test Only)
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Image(systemName: "steeringwheel").foregroundStyle(.orange)
-                            Text("Simulated Drive (Test Only)").font(.headline)
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { gps.isSimulatingDrive },
-                                set: { _ in gps.toggleSimulatedDrive() }
-                            ))
-                            .tint(.orange)
-                            .labelsHidden()
-                        }
-                        Text("SIMULATION — NOT REAL GPS · Streams a live Sharjah road loop over the real connection to test map motion & 3D chase camera.")
-                            .font(.caption)
-                            .foregroundStyle(gps.isSimulatingDrive ? .orange : .secondary)
-                    }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(gps.isSimulatingDrive ? Color.orange.opacity(0.8) : Color.clear, lineWidth: 1)
-                    )
-
-                    // Discovered iPads
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Discovered ALTIMA OS").font(.headline)
-                            Spacer()
-                            Button("Rescan") { client.startDiscovery() }.font(.caption.bold())
-                        }
-                        if client.discoveredHeadUnits.isEmpty {
-                            Text("Open ALTIMA OS on your iPad on the same Wi-Fi or Hotspot.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        ForEach(client.discoveredHeadUnits) { unit in
-                            Button {
-                                client.connect(to: unit)
-                            } label: {
-                                HStack {
-                                    Image(systemName: "ipad.landscape").foregroundStyle(accent)
-                                    Text(unit.name).font(.subheadline.bold()).foregroundStyle(.white)
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                                }
-                                .padding()
-                                .background(RoundedRectangle(cornerRadius: 12).fill(bg))
-                            }
-                        }
-                    }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
-
-                    // Manual IP Fallback
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Manual IP Connect").font(.headline)
-                        HStack {
-                            TextField("e.g. 172.20.10.2", text: $manualIP)
-                                .keyboardType(.decimalPad)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
-                            Button("Connect") { client.connectManually(host: manualIP) }
-                                .font(.subheadline.bold())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(accent))
-                        }
-                    }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(card))
+                    advancedOptions
                 }
-                .padding()
+                .padding(20)
+                .frame(maxWidth: 590)
+                .frame(maxWidth: .infinity)
             }
             .background(bg)
             .navigationTitle("ALTIMA Link")
         }
+    }
+
+    private var connectionHeader: some View {
+        let connected = client.connectedHostName != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            Image("Altima2013")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .frame(height: 164)
+                .background(alignment: .center) {
+                    RadialGradient(colors: [Color.white.opacity(0.09), Color.clear],
+                                   center: .center, startRadius: 10, endRadius: 170)
+                }
+                .accessibilityHidden(true)
+            Text("Nissan Altima").font(.system(.largeTitle, design: .default, weight: .semibold))
+            if let name = client.connectedHostName {
+                Label(name, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else {
+                Text("Connect to ALTIMA OS on your iPad").foregroundStyle(.secondary)
+            }
+            if gps.isSimulatingDrive {
+                Label("Simulated location", systemImage: "steeringwheel")
+                    .foregroundStyle(.orange)
+            }
+            if connected {
+                Button("Disconnect", role: .destructive) { client.disconnect() }.font(.subheadline)
+                    .frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(22)
+        .background(card, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private var discoveryList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Nearby iPads").font(.headline)
+                Spacer()
+                Button("Search again") { client.startDiscovery() }.frame(minHeight: 44)
+            }
+            if client.discoveredHeadUnits.isEmpty {
+                Text("Open ALTIMA OS. If the iPad stays hidden, check Local Network permission and put both devices on the same Wi-Fi or hotspot.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(client.discoveredHeadUnits) { unit in
+                Button { client.connect(to: unit) } label: {
+                    HStack {
+                        Image(systemName: "ipad.landscape")
+                        Text(friendlyDeviceName(unit.name)).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12).frame(minHeight: 52)
+                    .background(card, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var locationSharing: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Share live location", isOn: Binding(
+                get: { gps.isBroadcasting },
+                set: { requested in if requested != gps.isBroadcasting { gps.toggle() } }
+            ))
+            if gps.authorizationStatus == .denied || gps.authorizationStatus == .restricted {
+                Button("Review location permission") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .frame(minHeight: 44)
+            } else if gps.isBroadcasting {
+                Text(gps.sentFixCount > 0 ? "Location sharing is on." : "Waiting for a location fix.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .background(card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var advancedOptions: some View {
+        DisclosureGroup("Settings and diagnostics", isExpanded: $advanced) {
+            VStack(alignment: .leading, spacing: 14) {
+                Toggle("Share location on connect", isOn: $autoShareLocation)
+                Toggle("Simulate a drive", isOn: Binding(
+                    get: { gps.isSimulatingDrive },
+                    set: { enabled in if enabled != gps.isSimulatingDrive { gps.toggleSimulatedDrive() } }
+                ))
+                .tint(.orange)
+                HStack {
+                    TextField("iPad IP address", text: $manualIP).keyboardType(.numbersAndPunctuation)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Connect") { client.connectManually(host: manualIP.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                        .disabled(manualIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Text(client.activeTransportLabel).font(.caption).foregroundStyle(.secondary)
+                Button("Connection logs") { showLogs = true }.frame(minHeight: 44)
+            }
+            .padding(.top, 12)
+        }
+        .padding(16)
+        .background(card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func friendlyDeviceName(_ name: String) -> String {
+        name.components(separatedBy: "._altimalink.").first?
+            .replacingOccurrences(of: "\\032", with: " ") ?? name
+    }
+
+    private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(alignment: .leading, spacing: 14) {
+                Image(systemName: icon).foregroundStyle(accent).font(.title2)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            .padding(14)
+            .background(card, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 
     private var remoteTab: some View {
@@ -198,7 +229,7 @@ public struct LinkHomeView: View {
                     Text(client.lastStatus?.title ?? "Ready for Cinema Remote")
                         .font(.headline)
                         .lineLimit(1)
-                    Text(client.lastStatus?.subtitle ?? "Connect to ALTIMA OS on iPad")
+                    Text(client.connectedHostName == nil ? "Connect to ALTIMA OS on iPad" : (client.lastStatus?.subtitle ?? "Choose media on the iPad"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -207,8 +238,16 @@ public struct LinkHomeView: View {
                 .background(RoundedRectangle(cornerRadius: 16).fill(card))
 
                 if let status = client.lastStatus, status.duration.isFinite, status.duration > 0 {
-                    ProgressView(value: min(max(status.currentTime, 0), status.duration), total: status.duration)
-                        .accessibilityLabel("Playback progress")
+                    Slider(value: $seekPosition, in: 0...status.duration) { editing in
+                        seeking = editing
+                        if !editing { sendCmd(.seekAbsolute, num: seekPosition) }
+                    }
+                    .accessibilityLabel("Playback position")
+                    .onChange(of: status.currentTime, initial: true) { _, value in
+                        if !seeking { seekPosition = min(max(value, 0), status.duration) }
+                    }
+                    Text("\(mediaTime(seekPosition)) / \(mediaTime(status.duration))")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
 
                 // Main transport cluster
@@ -224,6 +263,11 @@ public struct LinkHomeView: View {
                     }
                     remoteCircle("goforward.10") { sendCmd(.seekDelta, num: 10) }
                     remoteCircle("forward.end.fill") { sendCmd(.nextEpisode) }
+                }
+
+                if let volume = client.lastStatus?.volume {
+                    Label("Volume \(Int(min(max(volume, 0), 1) * 100))%", systemImage: "speaker.wave.2")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -271,6 +315,20 @@ public struct LinkHomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    if let destination = client.incomingDestination, let url = destination.googleDirectionsURL {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Destination from iPad").font(.caption).foregroundStyle(.secondary)
+                            Text(destination.name).font(.title3.weight(.semibold))
+                            Link(destination: url) {
+                                Label("Open in Google Maps", systemImage: "arrow.turn.up.right")
+                                    .frame(minHeight: 44)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .background(card, in: RoundedRectangle(cornerRadius: 16))
+                    }
+
                     // Cast URL to Watch Queue
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Send a video or web link").font(.headline)
@@ -367,15 +425,16 @@ public struct LinkHomeView: View {
         }
     }
 
+    private func mediaTime(_ time: Double) -> String {
+        guard time.isFinite, time >= 0 else { return "0:00" }
+        let value = Int(time)
+        return String(format: "%d:%02d", value / 60, value % 60)
+    }
+
     private func googleDirectionsURL(for item: MKMapItem) -> URL? {
-        var components = URLComponents(string: "https://www.google.com/maps/dir/")
         let coordinate = item.placemark.coordinate
-        components?.queryItems = [
-            URLQueryItem(name: "api", value: "1"),
-            URLQueryItem(name: "destination", value: "\(coordinate.latitude),\(coordinate.longitude)"),
-            URLQueryItem(name: "travelmode", value: "driving")
-        ]
-        return components?.url
+        return DestinationPayload(name: item.name ?? "Destination", address: item.placemark.title ?? "",
+                                  latitude: coordinate.latitude, longitude: coordinate.longitude).googleDirectionsURL
     }
 
     private func remoteCircle(_ icon: String, action: @escaping () -> Void) -> some View {

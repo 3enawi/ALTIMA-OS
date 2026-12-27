@@ -9,7 +9,7 @@ public enum AltimaAccentPreset: String, CaseIterable, Identifiable, Codable {
 
     public var color: Color {
         switch self {
-        case .nismoCrimson: return Color(red: 220 / 255, green: 38 / 255, blue: 38 / 255)
+        case .nismoCrimson: return Color(red: 211 / 255, green: 51 / 255, blue: 64 / 255)
         case .signalAmber: return Color(red: 234 / 255, green: 179 / 255, blue: 8 / 255)
         case .porscheSilver: return Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)
         }
@@ -24,7 +24,7 @@ public enum AltimaAppearanceMode: String, CaseIterable, Identifiable, Codable {
     public var id: String { rawValue }
 }
 
-/// Precision industrial automotive palette (Polestar / Porsche PCM / Dieter Rams matte obsidian).
+/// Shared surfaces for the day and night cockpit.
 public struct AltimaPalette {
     public let background: Color
     public let surface: Color
@@ -48,12 +48,12 @@ public struct AltimaPalette {
         }
         if useDark {
             return AltimaPalette(
-                background: Color(red: 7 / 255, green: 8 / 255, blue: 10 / 255),      // #07080A pitch obsidian
-                surface: Color(red: 14 / 255, green: 16 / 255, blue: 20 / 255),       // #0E1014 matte carbon
-                surfaceElevated: Color(red: 20 / 255, green: 23 / 255, blue: 29 / 255), // #14171D anodized
+                background: Color(red: 11 / 255, green: 14 / 255, blue: 18 / 255),      // #07080A pitch obsidian
+                surface: Color(red: 20 / 255, green: 24 / 255, blue: 30 / 255),       // #0E1014 matte carbon
+                surfaceElevated: Color(red: 30 / 255, green: 35 / 255, blue: 44 / 255), // #14171D anodized
                 border: Color(red: 37 / 255, green: 41 / 255, blue: 50 / 255),        // #252932 precision hairline
                 primaryText: Color(red: 242 / 255, green: 244 / 255, blue: 247 / 255), // #F2F4F7 instrument white
-                secondaryText: Color(red: 125 / 255, green: 133 / 255, blue: 148 / 255), // #7D8594 muted titanium
+                secondaryText: Color(red: 160 / 255, green: 170 / 255, blue: 185 / 255), // #7D8594 muted titanium
                 accent: accentPreset.color,
                 isDark: true
             )

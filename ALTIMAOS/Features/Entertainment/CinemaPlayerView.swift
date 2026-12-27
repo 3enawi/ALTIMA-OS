@@ -1,3 +1,4 @@
+import Combine
 import AVFoundation
 import AVKit
 import SwiftUI
@@ -33,6 +34,7 @@ public struct CinemaPlayerView: View {
     @State private var currentItem: LocalMediaItem
     @State private var player: AVPlayer
     @State private var timeObserver: Any?
+    @State private var playbackFailed = false
     @State private var isPlaying = true
     @State private var currentTime: Double = 0
     @State private var duration: Double = 1
@@ -160,6 +162,23 @@ public struct CinemaPlayerView: View {
         .onAppear {
             attachPlayer()
             wireRemoteCommands()
+        }
+        .task(id: currentItem.id) {
+            playbackFailed = false
+            guard let item = player.currentItem else { return }
+            for await status in item.publisher(for: \.status).values {
+                if status == .failed {
+                    isPlaying = false
+                    playbackFailed = true
+                    syncStatusToPhone()
+                    return
+                }
+            }
+        }
+        .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
+            Button(env.translated("إغلاق", "Close")) { dismiss() }
+        } message: {
+            Text(player.currentItem?.error?.localizedDescription ?? env.translated("تحقق من الملف أو رابط الفيديو.", "Check the file or video URL."))
         }
         .onDisappear {
             env.library.saveResumePosition(for: currentItem.filename, seconds: currentTime)
@@ -306,6 +325,7 @@ public struct CinemaPlayerView: View {
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             Task { @MainActor in
+                guard time.seconds.isFinite else { return }
                 currentTime = time.seconds
                 if let itemDur = player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
                     duration = itemDur
@@ -385,6 +405,10 @@ public struct CinemaPlayerView: View {
         env.onCinemaRemoteCommand = { cmd in
             switch cmd.kind {
             case .playPause: togglePlayPause()
+            case .seekAbsolute:
+                if let time = cmd.numericValue, time.isFinite, duration > 0 {
+                    seek(by: min(max(0, time), duration) - currentTime)
+                }
             case .seekDelta:
                 if let delta = cmd.numericValue, delta.isFinite { seek(by: delta) }
             case .volumeDelta:
@@ -413,7 +437,8 @@ public struct CinemaPlayerView: View {
             duration: duration,
             subtitleEnabled: subtitleEnabled,
             subtitleOffset: subtitleOffset,
-            touchLocked: touchLocked
+            touchLocked: touchLocked,
+            playerVolume: Double(player.volume)
         )
     }
 

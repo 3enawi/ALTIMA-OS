@@ -59,6 +59,7 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
     private var routeObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var seekOffset: TimeInterval = 0
+    private var playbackGeneration = UUID()
     private let logger: DiagnosticLogger
 
     public init(logger: DiagnosticLogger) {
@@ -151,31 +152,45 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
         }
     }
 
+    @Published public private(set) var currentAudioURL: URL?
+    @Published public private(set) var playbackVolume: Double = 1
+    @Published public private(set) var playbackError: String?
+
     public func playLocalAudio(url: URL, title: String) {
         do {
-            stopLocalAudio()
             let file = try AVAudioFile(forReading: url)
+            guard file.length > 0, file.processingFormat.sampleRate > 0 else {
+                playbackError = "This audio file contains no playable samples."
+                return
+            }
+            if !engine.isRunning { try engine.start() }
+            playerNode.stop()
             audioFile = file
+            currentAudioURL = url
             currentAudioTitle = title
             currentAudioDuration = Double(file.length) / file.processingFormat.sampleRate
-            seekOffset = 0
-            if !engine.isRunning {
-                try engine.start()
-            }
-            playerNode.scheduleFile(file, at: nil)
-            playerNode.play()
-            isPlayingLocalAudio = true
+            playbackError = nil
+            scheduleAudio(from: 0, play: true)
             startProgressTimer()
-            updateNowPlaying(title: title, duration: currentAudioDuration, elapsed: 0, rate: 1.0)
-            logger.info("Audio", "Playing local audio: \(title)")
         } catch {
-            logger.error("Audio", "Failed to play audio \(title): \(error.localizedDescription)")
+            playbackError = error.localizedDescription
+            logger.error("Audio", "Could not open audio: \(error.localizedDescription)")
         }
     }
 
     public func adjustPlaybackVolume(by delta: Double) {
-        guard delta.isFinite else { return }
-        playerNode.volume = Float(min(max(Double(playerNode.volume) + delta, 0), 1))
+        setPlaybackVolume(playbackVolume + delta)
+    }
+
+    public func setPlaybackVolume(_ volume: Double) {
+        guard volume.isFinite else { return }
+        playbackVolume = min(max(volume, 0), 1)
+        playerNode.volume = Float(playbackVolume)
+    }
+
+    public func seekAudio(to seconds: Double) {
+        guard seconds.isFinite, audioFile != nil else { return }
+        scheduleAudio(from: max(0, min(seconds, currentAudioDuration)), play: isPlayingLocalAudio)
     }
 
     public func togglePlayPause() {
@@ -183,21 +198,69 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
         if isPlayingLocalAudio {
             playerNode.pause()
             isPlayingLocalAudio = false
-            updateNowPlaying(title: currentAudioTitle, duration: currentAudioDuration, elapsed: currentAudioTime, rate: 0)
         } else {
-            if !engine.isRunning { try? engine.start() }
-            playerNode.play()
-            isPlayingLocalAudio = true
-            updateNowPlaying(title: currentAudioTitle, duration: currentAudioDuration, elapsed: currentAudioTime, rate: 1.0)
+            do {
+                if !engine.isRunning { try engine.start() }
+                if currentAudioTime >= currentAudioDuration {
+                    scheduleAudio(from: 0, play: true)
+                } else {
+                    playerNode.play()
+                    isPlayingLocalAudio = true
+                }
+                playbackError = nil
+                startProgressTimer()
+            } catch {
+                playbackError = error.localizedDescription
+            }
         }
+        updateNowPlaying(title: currentAudioTitle, duration: currentAudioDuration,
+                         elapsed: currentAudioTime, rate: isPlayingLocalAudio ? 1 : 0)
     }
 
     public func stopLocalAudio() {
+        playbackGeneration = UUID()
         playerNode.stop()
         progressTimer?.invalidate()
         progressTimer = nil
+        audioFile = nil
+        currentAudioURL = nil
         isPlayingLocalAudio = false
         currentAudioTime = 0
+        currentAudioDuration = 0
+        currentAudioTitle = "No Track Selected"
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    private func scheduleAudio(from seconds: Double, play: Bool) {
+        guard let file = audioFile else { return }
+        let rate = file.processingFormat.sampleRate
+        let start = seconds >= currentAudioDuration ? file.length : AVAudioFramePosition(seconds * rate)
+        let remaining = file.length - start
+        playbackGeneration = UUID()
+        let generation = playbackGeneration
+        playerNode.stop()
+        currentAudioTime = Double(start) / rate
+        seekOffset = currentAudioTime
+        isPlayingLocalAudio = play && remaining > 0
+        let finished: @Sendable (AVAudioPlayerNodeCompletionCallbackType) -> Void = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.playbackGeneration == generation else { return }
+                self.currentAudioTime = self.currentAudioDuration
+                self.isPlayingLocalAudio = false
+                self.updateNowPlaying(title: self.currentAudioTitle, duration: self.currentAudioDuration,
+                                      elapsed: self.currentAudioDuration, rate: 0)
+            }
+        }
+        if start == 0 {
+            playerNode.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack, completionHandler: finished)
+        } else if remaining > 0 {
+            playerNode.scheduleSegment(file, startingFrame: start,
+                                       frameCount: AVAudioFrameCount(min(remaining, AVAudioFramePosition(UInt32.max))),
+                                       at: nil, completionCallbackType: .dataPlayedBack, completionHandler: finished)
+        }
+        if isPlayingLocalAudio { playerNode.play() }
+        updateNowPlaying(title: currentAudioTitle, duration: currentAudioDuration,
+                         elapsed: currentAudioTime, rate: isPlayingLocalAudio ? 1 : 0)
     }
 
     private func startProgressTimer() {
@@ -209,6 +272,7 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
                       let playerTime = self.playerNode.playerTime(forNodeTime: nodeTime) else { return }
                 let elapsed = self.seekOffset + Double(playerTime.sampleTime) / playerTime.sampleRate
                 self.currentAudioTime = min(max(0, elapsed), self.currentAudioDuration)
+
             }
         }
     }

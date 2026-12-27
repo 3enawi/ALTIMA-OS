@@ -2,168 +2,126 @@ import SwiftUI
 
 public struct SettingsView: View {
     @EnvironmentObject var env: AppEnvironment
-    @State private var zyrynCustomScheme: String = "zyryn://"
+    @AppStorage("cockpit.showAudio") private var showAudio = true
+    @AppStorage("cockpit.controlsOnRight") private var controlsOnRight = false
+    @State private var zyrynURL = ""
     @State private var showResetConfirm = false
+    @State private var invalidURL = false
 
     public var body: some View {
-        let palette = env.palette
+        let p = env.palette
 
         ScrollView {
-            VStack(spacing: 16) {
-                // General & Appearance
-                OEMCard(palette: palette) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("General & Display").font(.system(size: 17, weight: .bold)).foregroundStyle(palette.primaryText)
-
-                        Picker("Language", selection: $env.language) {
-                            ForEach(AppLanguage.allCases) { lang in
-                                Text(lang.displayName).tag(lang)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Appearance", selection: $env.appearanceMode) {
-                            ForEach(AltimaAppearanceMode.allCases) { mode in
-                                Text(mode.rawValue).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Accent Theme", selection: $env.accentPreset) {
-                            ForEach(AltimaAccentPreset.allCases) { preset in
-                                Text(preset.rawValue).tag(preset)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        HStack {
-                            Text("Ultra-Dim Overlay")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(palette.primaryText)
-                            Slider(value: $env.dimLevel, in: 0...0.72).tint(palette.accent)
-                            Text("\(Int(env.dimLevel * 100))%")
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(palette.secondaryText)
-                        }
+            VStack(alignment: .leading, spacing: 20) {
+                CockpitHeading(title: env.translated("الإعدادات", "Settings"), detail: nil,
+                               icon: "gearshape", palette: p)
+                group(env.translated("الشاشة واللغة", "Display and language")) {
+                    Picker(env.translated("اللغة", "Language"), selection: $env.language) {
+                        ForEach(AppLanguage.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    Picker(env.translated("الإضاءة", "Appearance"), selection: $env.appearanceMode) {
+                        Text(env.translated("نهاري", "Day")).tag(AltimaAppearanceMode.day)
+                        Text(env.translated("ليلي", "Night")).tag(AltimaAppearanceMode.night)
+                        Text(env.translated("تلقائي", "Auto")).tag(AltimaAppearanceMode.scheduled)
+                    }
+                    Picker(env.translated("لون التمييز", "Accent color"), selection: $env.accentPreset) {
+                        Text(env.translated("أحمر", "Red")).tag(AltimaAccentPreset.nismoCrimson)
+                        Text(env.translated("كهرماني", "Amber")).tag(AltimaAccentPreset.signalAmber)
+                        Text(env.translated("فضي", "Silver")).tag(AltimaAccentPreset.porscheSilver)
+                    }
+                    Toggle(env.translated("عرض الصوت بجانب الخريطة", "Show audio beside map"), isOn: $showAudio)
+                    Toggle(env.translated("وضع أزرار القيادة على اليمين", "Driving controls on the right"), isOn: $controlsOnRight)
+                    LabeledContent(env.translated("تعتيم إضافي", "Extra dimming")) {
+                        Slider(value: $env.dimLevel, in: 0...0.65)
+                            .frame(maxWidth: 220)
+                            .accessibilityLabel(env.translated("تعتيم إضافي", "Extra dimming"))
                     }
                 }
 
-                // Entertainment / Zyryn Launch Mode Presets
-                OEMCard(palette: palette) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Zyryn Pinned App Launch Mode").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
-                        Text("Zyryn is permanently pinned #1 in Parked Cinema and Home. Choose a direct launch preset or customize:")
-                            .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                        HStack(spacing: 8) {
-                            zyrynPresetButton("Direct (zyryn://)", url: "zyryn://", palette: palette)
-                            zyrynPresetButton("Apple Shortcuts", url: "shortcuts://run-shortcut?name=Open%20Zyryn", palette: palette)
-                            zyrynPresetButton("App Store Link", url: "https://apps.apple.com/app/id6789322932", palette: palette)
-                        }
-                        HStack {
-                            TextField("zyryn://", text: $zyrynCustomScheme)
-                                .textFieldStyle(.plain)
-                                .foregroundStyle(palette.primaryText)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
-                                .textInputAutocapitalization(.never)
-                            Button("Save") {
-                                if let idx = env.library.shortcuts.firstIndex(where: { $0.name.lowercased() == "zyryn" }) {
-                                    env.library.shortcuts[idx].primaryURL = zyrynCustomScheme.trimmingCharacters(in: .whitespaces)
-                                }
+                group(env.translated("السينما", "Cinema")) {
+                    DisclosureGroup(env.translated("اختصار Zyryn", "Zyryn shortcut")) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            TextField(env.translated("رابط فتح التطبيق", "App launch URL"), text: $zyrynURL)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .padding(12).background(p.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
+                            HStack {
+                                Button(env.translated("حفظ الاختصار", "Save shortcut")) { saveZyrynURL(zyrynURL) }
+                                Button("Zyryn") { saveZyrynURL("zyryn://") }
+                                Button("Shortcuts") { saveZyrynURL("shortcuts://run-shortcut?name=Open%20Zyryn") }
                             }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
+                            .buttonStyle(CockpitButtonStyle(palette: p))
+                            if invalidURL {
+                                Text(env.translated("أدخل رابطاً صالحاً لفتح Zyryn.", "Enter a supported Zyryn launch URL."))
+                                    .foregroundStyle(.orange)
+                            }
                         }
-                        Text("Shortcuts tip: Create a shortcut named \"Open Zyryn\" with action \"Open App → Zyryn\" if your Zyryn version uses a different scheme.")
-                            .font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-                        Button("Reset Default Shortcuts") { env.library.resetShortcutsToDefaults() }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.accent)
+                        .padding(.top, 12)
+                    }
+                    Button(env.translated("استعادة اختصارات التطبيقات", "Restore app shortcuts")) {
+                        env.library.resetShortcutsToDefaults()
+                        loadZyrynURL()
                     }
                 }
 
-                // Charger Automation Tip & Safety
-                OEMCard(palette: palette) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Auto-Launch With Car Charger (Shortcuts)").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
-                        Text("Shortcuts → Automation → + → Charger Is Connected → Run Immediately → Open App → ALTIMA OS.")
-                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(palette.secondaryText)
-                        Text(env.l10n.mountSafetyNote).font(.system(size: 12)).foregroundStyle(.orange)
+                group(env.translated("الدعم", "Support")) {
+                    Button(env.translated("اختبار الريموت وأزرار لوحة المفاتيح", "Test remotes and keyboard shortcuts")) {
+                        env.activeSection = .remote
                     }
-                }
-
-                // Bluetooth Remote & Shortcuts Tester
-                OEMCard(palette: palette) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Bluetooth Remote & Keyboard Shortcuts")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(palette.primaryText)
-                            Text("Test paired media remotes or view in-app keyboard shortcuts.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.secondaryText)
-                        }
-                        Spacer()
-                        Button("Open Tester") { env.activeSection = .remote }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(palette.surfaceElevated))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border, lineWidth: 1))
+                    Button(env.translated("التشخيص والمحاكاة", "Diagnostics and simulation")) {
+                        env.activeSection = .diagnostics
                     }
-                }
-
-                // About & Reset
-                OEMCard(palette: palette) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("ALTIMA OS v0.3.0").font(.system(size: 16, weight: .bold)).foregroundStyle(palette.primaryText)
-                            Text("Independent open-source project. Not affiliated with Nissan or Apple.")
-                                .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
-                        }
-                        Spacer()
-                        Button("Reset All Local Data") { showResetConfirm = true }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.red.opacity(0.14)))
+                    DisclosureGroup(env.translated("تشغيل التطبيق عند التوصيل بالشاحن", "Launch when connected to charger")) {
+                        Text(env.translated("في تطبيق الاختصارات، اربط تشغيل ALTIMA OS بحدث توصيل الشاحن.", "In Shortcuts, create a Charger automation that opens ALTIMA OS."))
+                            .font(.subheadline).foregroundStyle(p.secondaryText).padding(.vertical, 8)
+                    }
+                    Text(env.l10n.mountSafetyNote).font(.footnote).foregroundStyle(p.secondaryText)
+                    Button(env.translated("إعادة ضبط بيانات التطبيق", "Reset app data"), role: .destructive) {
+                        showResetConfirm = true
                     }
                 }
             }
-            .padding(18)
+            .tint(p.accent)
+            .frame(maxWidth: 820)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .onAppear {
-            if let z = env.library.shortcuts.first(where: { $0.name == "Zyryn" }) {
-                zyrynCustomScheme = z.primaryURL
+        .onAppear { loadZyrynURL() }
+        .alert(env.translated("إعادة ضبط البيانات؟", "Reset app data?"), isPresented: $showResetConfirm) {
+            Button(env.translated("إلغاء", "Cancel"), role: .cancel) {}
+            Button(env.translated("إعادة ضبط", "Reset"), role: .destructive) {
+                env.resetAllData()
+                showAudio = true
+                controlsOnRight = false
+                loadZyrynURL()
             }
-        }
-        .alert("Reset All Local Data?", isPresented: $showResetConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Reset", role: .destructive) { env.resetAllData() }
         }
     }
 
-    private func zyrynPresetButton(_ title: String, url: String, palette: AltimaPalette) -> some View {
-        let isSelected = zyrynCustomScheme == url
-        return Button {
-            zyrynCustomScheme = url
-            if let idx = env.library.shortcuts.firstIndex(where: { $0.name.lowercased() == "zyryn" }) {
-                env.library.shortcuts[idx].primaryURL = url
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        OEMCard(palette: env.palette, padding: 20) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                content()
             }
-        } label: {
-            Text(title)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isSelected ? .white : palette.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-                .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? palette.accent : palette.surfaceElevated))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+    }
+
+    private func loadZyrynURL() {
+        zyrynURL = env.library.shortcuts.first(where: { $0.name.lowercased() == "zyryn" })?.primaryURL ?? "zyryn://"
+    }
+
+    private func saveZyrynURL(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              ["zyryn", "shortcuts", "https"].contains(scheme),
+              scheme != "https" || url.host?.lowercased() == "apps.apple.com",
+              let index = env.library.shortcuts.firstIndex(where: { $0.name.lowercased() == "zyryn" }) else {
+            invalidURL = true
+            return
+        }
+        env.library.shortcuts[index].primaryURL = trimmed
+        zyrynURL = trimmed
+        invalidURL = false
     }
 }

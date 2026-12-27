@@ -2,165 +2,89 @@ import SwiftUI
 
 public struct PerformanceHUDView: View {
     @EnvironmentObject var env: AppEnvironment
+    @State private var confirmReset = false
 
     public var body: some View {
-        let palette = env.palette
-        let l10n = env.l10n
-
-        VStack(spacing: 16) {
-            HStack(spacing: 16) {
-                // Digital Speedometer + Compass + Source
-                OEMCard(palette: palette) {
-                    VStack(spacing: 10) {
-                        Text(env.location.sourceLabel.uppercased())
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(1.5)
-                            .foregroundStyle(palette.secondaryText)
-                        Text("\(Int(env.location.currentSpeedKMH.rounded()))")
-                            .font(.system(size: 104, weight: .black, design: .rounded))
-                            .foregroundStyle(palette.primaryText)
-                            .monospacedDigit()
-                        Text(l10n.kmhUnit)
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(palette.accent)
-                        HStack(spacing: 24) {
-                            metricBox("HEADING", String(format: "%.0f°", env.location.headingDegrees), palette: palette)
-                            metricBox("TRIP", String(format: "%.2f km", env.location.tripDistanceKM), palette: palette)
-                            metricBox("MAX", String(format: "%.0f km/h", env.location.maxSpeedKMH), palette: palette)
-                        }
-                        HStack(spacing: 12) {
-                            Button {
-                                env.showFullScreenHUD = true
-                            } label: {
-                                Label(l10n.hudMode, systemImage: "rectangle.portrait.on.rectangle.portrait.angled.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, 12)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(palette.accent))
-                            }
-                            Button {
-                                env.location.resetTrip()
-                            } label: {
-                                Text(env.language == .arabic ? "تصفير الرحلة" : "Reset Trip")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(palette.primaryText)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
-                                    .background(RoundedRectangle(cornerRadius: 12).fill(palette.surfaceElevated))
-                            }
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                CockpitHeading(title: env.translated("الرحلة", "Trip"), detail: signalName,
+                               icon: "gauge.with.dots.needle.50percent", palette: env.palette)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 18) {
+                        speedPanel.frame(minWidth: 330)
+                        roadMetrics.frame(minWidth: 320)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-
-                // G-Force Meter + 0-100 km/h GPS Timer
-                VStack(spacing: 16) {
-                    OEMCard(palette: palette) {
-                        VStack(spacing: 10) {
-                            HStack {
-                                Text("G-FORCE METER")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(palette.primaryText)
-                                Spacer()
-                                Button("Calibrate") {
-                                    env.location.calibrateGForce()
-                                }
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.accent)
-                            }
-                            ZStack {
-                                Circle().strokeBorder(palette.border, lineWidth: 1.5).frame(width: 180, height: 180)
-                                Circle().strokeBorder(palette.border.opacity(0.6), lineWidth: 1).frame(width: 120, height: 120)
-                                Circle().strokeBorder(palette.border.opacity(0.4), lineWidth: 1).frame(width: 60, height: 60)
-                                Rectangle().fill(palette.border.opacity(0.5)).frame(width: 180, height: 1)
-                                Rectangle().fill(palette.border.opacity(0.5)).frame(width: 1, height: 180)
-                                Circle()
-                                    .fill(palette.accent)
-                                    .frame(width: 16, height: 16)
-                                    .offset(
-                                        x: max(-80, min(80, env.location.gForceLateral * 65)),
-                                        y: max(-80, min(80, env.location.gForceLongitudinal * 65))
-                                    )
-                            }
-                            Text(String(format: "Peak: %.2f G · Live from iPad CoreMotion", env.location.peakGForce))
-                                .font(.system(size: 11))
-                                .foregroundStyle(palette.secondaryText)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-
-                    OEMCard(palette: palette) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("0 → 100 km/h GPS Timer")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(palette.primaryText)
-                            Text(env.language == .arabic
-                                 ? "يقيس عبر GPS فقط — للاستخدام في الأماكن المغلقة والآمنة فقط."
-                                 : "GPS-based estimate only — closed/safe areas only.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.orange)
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(timerDisplayText)
-                                    .font(.system(size: 36, weight: .black, design: .monospaced))
-                                    .foregroundStyle(palette.primaryText)
-                                Text("s")
-                                    .foregroundStyle(palette.accent)
-                                Spacer()
-                                if env.location.accelTimerArmed || env.location.accelTimerRunning {
-                                    Button("Cancel") { env.location.cancelAccelTimer() }
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 10)
-                                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange))
-                                } else {
-                                    Button("Arm Timer") { env.location.armAccelTimer() }
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 10)
-                                        .background(RoundedRectangle(cornerRadius: 10).fill(palette.accent))
-                                }
-                            }
-                        }
+                    VStack(spacing: 18) {
+                        speedPanel
+                        roadMetrics
                     }
                 }
-                .frame(width: 360)
             }
-            Text(env.language == .arabic
-                 ? "تنبيه: السرعة من إشارة الـ GPS وليس من كمبيوتر السيارة (CAN-Bus)."
-                 : "Note: Speed and trip values are derived from GPS, not vehicle CAN-bus.")
-                .font(.system(size: 11))
-                .foregroundStyle(palette.secondaryText)
+            .padding(24)
+            .frame(maxWidth: 1040)
+            .frame(maxWidth: .infinity)
         }
-        .padding(18)
-        .onAppear {
-            env.location.startMotionUpdates(thermalState: env.health.thermalState)
-        }
-        .onDisappear {
-            env.location.stopMotionUpdates()
+        .alert(env.translated("تصفير بيانات الرحلة؟", "Reset trip measurements?"), isPresented: $confirmReset) {
+            Button(env.translated("إلغاء", "Cancel"), role: .cancel) {}
+            Button(env.translated("تصفير", "Reset"), role: .destructive) { env.location.resetTrip() }
         }
     }
 
-    private var timerDisplayText: String {
-        if env.location.accelTimerRunning {
-            return String(format: "%.2f", env.location.currentAccelElapsed)
+    private var signalName: String {
+        switch env.location.source {
+        case .simulatedDrive: return env.translated("محاكاة القيادة", "Drive simulation")
+        case .unavailable: return env.translated("بانتظار الموقع", "Waiting for a location fix")
+        case .iphoneBridge: return env.translated("موقع الآيفون", "iPhone GPS")
+        default: return env.translated("موقع الآيباد", "iPad location")
         }
-        if env.location.accelTimerArmed {
-            return "ARMED"
-        }
-        if let last = env.location.lastZeroToHundredSeconds {
-            return String(format: "%.2f", last)
-        }
-        return "--.--"
     }
 
-    private func metricBox(_ title: String, _ value: String, palette: AltimaPalette) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.system(size: 10, weight: .bold)).foregroundStyle(palette.secondaryText)
-            Text(value).font(.system(size: 16, weight: .bold, design: .monospaced)).foregroundStyle(palette.primaryText)
+    private var speedPanel: some View {
+        let p = env.palette
+        return OEMCard(palette: p, padding: 24) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(env.translated("السرعة التقديرية", "Estimated speed"))
+                    .foregroundStyle(p.secondaryText).font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(env.location.source == .unavailable ? "—" : String(format: "%.0f", env.location.currentSpeedKMH))
+                        .font(.system(size: 86, weight: .semibold)).monospacedDigit()
+                        .minimumScaleFactor(0.6).lineLimit(1)
+                    Text(env.l10n.kmhUnit).foregroundStyle(p.secondaryText).font(.headline)
+                }
+                Divider()
+                Button { env.showFullScreenHUD = true } label: {
+                    Label(env.translated("عداد ملء الشاشة", "Full-screen speed"), systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(CockpitButtonStyle(palette: p))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var roadMetrics: some View {
+        let p = env.palette
+        return OEMCard(palette: p, padding: 22) {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(env.translated("الرحلة الحالية", "Current trip")).font(.title3.weight(.semibold))
+                LabeledContent(env.translated("المسافة", "Distance"),
+                               value: String(format: "%.1f %@", env.location.tripDistanceKM, env.translated("كم", "km")))
+                LabeledContent(env.translated("أعلى سرعة", "Peak speed"),
+                               value: String(format: "%.0f %@", env.location.maxSpeedKMH, env.l10n.kmhUnit))
+                LabeledContent(env.translated("الاتجاه", "Heading"),
+                               value: env.location.source == .unavailable ? "—" : String(format: "%.0f°", env.location.headingDegrees))
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack { tripActions }
+                    VStack(alignment: .leading) { tripActions }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tripActions: some View {
+        Button(env.translated("تصفير الرحلة", "Reset trip")) { confirmReset = true }
+        Button(env.translated("أدوات القياس", "Measurement tools")) { env.activeSection = .diagnostics }
     }
 }
 
@@ -173,7 +97,7 @@ public struct WindshieldHUDView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 24) {
-                Text("\(Int(env.location.currentSpeedKMH.rounded()))")
+                Text(env.location.source == .unavailable ? "—" : String(format: "%.0f", env.location.currentSpeedKMH))
                     .font(.system(size: 210, weight: .black, design: .rounded))
                     .foregroundStyle(Color(red: 245 / 255, green: 247 / 255, blue: 250 / 255))
                     .monospacedDigit()

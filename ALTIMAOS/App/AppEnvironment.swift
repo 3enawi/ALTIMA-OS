@@ -33,15 +33,18 @@ public final class AppEnvironment: ObservableObject {
         didSet { UserDefaults.standard.set(dimLevel, forKey: "altima.dimLevel") }
     }
     @Published public var parkedConfirmed: Bool = false
-    @Published public var activeVideoItem: LocalMediaItem?
+    @Published public var activeVideoItem: LocalMediaItem? {
+        didSet { if oldValue?.id != activeVideoItem?.id { cinemaStatus = nil } }
+    }
     @Published public var selectedDestination: FavoriteDestination?
     @Published public var showFullScreenHUD: Bool = false
     @Published public var activeSection: AppSection = .home
-    @Published public var preferredCinemaTab: Int = 0
+    @Published public var preferredCinemaTab: Int = 2
 
     // Remote cinema command channel forwarded to active CinemaPlayerView
     public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
     private var cancellables = Set<AnyCancellable>()
+    private var cinemaStatus: PlaybackStatusPayload?
 
     public var palette: AltimaPalette {
         AltimaPalette.resolve(mode: appearanceMode, accentPreset: accentPreset)
@@ -101,6 +104,16 @@ public final class AppEnvironment: ObservableObject {
             }
             .store(in: &cancellables)
         }
+
+        Publishers.Merge(audio.$currentAudioTime.map { _ in () }, audio.$isPlayingLocalAudio.map { _ in () })
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .throttle(for: .milliseconds(450), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in
+                guard let self, self.activeVideoItem == nil, self.linkServer.connectedPeerName != nil else { return }
+                self.broadcastPlaybackStatus()
+            }
+            .store(in: &cancellables)
 
         network.$primaryIPv4
             .sink { [weak self] ip in
@@ -229,6 +242,13 @@ public final class AppEnvironment: ObservableObject {
         }
     }
 
+    public func openZyryn() {
+        guard parkedConfirmed, !cinemaMotionDetected else { return }
+        let shortcut = library.shortcuts.first { $0.name.lowercased() == "zyryn" }
+        openExternalURL(primary: shortcut?.primaryURL ?? "zyryn://",
+                        fallback: shortcut?.fallbackURL ?? "https://apps.apple.com/app/id6789322932")
+    }
+
     public func openInAppYouTube() {
         inAppBrowser.load(urlString: "https://m.youtube.com")
         preferredCinemaTab = 0
@@ -253,7 +273,19 @@ public final class AppEnvironment: ObservableObject {
             activeSection = .cinema
             preferredCinemaTab = 1
             guard parkedConfirmed, !cinemaMotionDetected else { return }
-            openExternalURL(primary: "zyryn://", fallback: "https://apps.apple.com/app/id6789322932")
+            openZyryn()
+        case .seekAbsolute:
+            if activeVideoItem != nil {
+                onCinemaRemoteCommand?(cmd)
+            } else if let time = cmd.numericValue {
+                audio.seekAudio(to: time)
+            }
+        case .seekDelta:
+            if activeVideoItem != nil {
+                onCinemaRemoteCommand?(cmd)
+            } else if let delta = cmd.numericValue {
+                audio.seekAudio(to: audio.currentAudioTime + delta)
+            }
         case .volumeDelta:
             if activeVideoItem != nil {
                 onCinemaRemoteCommand?(cmd)
@@ -309,23 +341,27 @@ public final class AppEnvironment: ObservableObject {
         subtitleEnabled: Bool? = nil,
         subtitleOffset: Double? = nil,
         touchLocked: Bool? = nil,
+        playerVolume: Double? = nil,
         includeLibrary: Bool = false
     ) {
+        let lastVideo = activeVideoItem == nil ? nil : cinemaStatus
         let status = PlaybackStatusPayload(
-            title: title ?? activeVideoItem?.displayTitle ?? audio.currentAudioTitle,
-            subtitle: subtitle ?? (activeVideoItem != nil ? "Cinema Player" : audio.currentRouteDescription),
-            isPlaying: isPlaying ?? audio.isPlayingLocalAudio,
-            currentTime: currentTime ?? audio.currentAudioTime,
-            duration: duration ?? audio.currentAudioDuration,
-            subtitleEnabled: subtitleEnabled ?? true,
-            subtitleOffset: subtitleOffset ?? 0,
+            title: title ?? lastVideo?.title ?? activeVideoItem?.displayTitle ?? audio.currentAudioTitle,
+            subtitle: subtitle ?? lastVideo?.subtitle ?? (activeVideoItem != nil ? "Cinema Player" : audio.currentRouteDescription),
+            isPlaying: isPlaying ?? lastVideo?.isPlaying ?? (activeVideoItem == nil && audio.isPlayingLocalAudio),
+            currentTime: currentTime ?? lastVideo?.currentTime ?? (activeVideoItem == nil ? audio.currentAudioTime : 0),
+            duration: duration ?? lastVideo?.duration ?? (activeVideoItem == nil ? audio.currentAudioDuration : 0),
+            subtitleEnabled: subtitleEnabled ?? lastVideo?.subtitleEnabled ?? true,
+            subtitleOffset: subtitleOffset ?? lastVideo?.subtitleOffset ?? 0,
             dimLevel: dimLevel,
-            touchLocked: touchLocked ?? false,
+            touchLocked: touchLocked ?? lastVideo?.touchLocked ?? false,
             activeSection: activeSection.rawValue,
+            volume: playerVolume ?? lastVideo?.volume ?? (activeVideoItem == nil ? audio.playbackVolume : nil),
             library: includeLibrary ? library.items.filter { parkedConfirmed && !cinemaMotionDetected && $0.kind == .video }.prefix(100).map {
                 RemoteMediaItem(id: $0.id, title: $0.displayTitle)
             } : nil
         )
+        if activeVideoItem != nil { cinemaStatus = status } else { cinemaStatus = nil }
         linkServer.send(.playbackStatus(status))
     }
 

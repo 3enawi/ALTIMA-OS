@@ -5,13 +5,17 @@ public struct AppCoordinatorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSplash = true
     @AppStorage("cockpit.showAudio") private var showAudio = true
+    @AppStorage("cockpit.controlsOnRight") private var controlsOnRight = false
 
     private var driveAudioPanel: some View {
         let arabic = env.language == .arabic
         return VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "waveform")
-                .font(.system(size: 27, weight: .medium))
-                .foregroundStyle(env.palette.accent)
+            Image("Altima2013")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .frame(height: 122)
+                .accessibilityHidden(true)
             Text(arabic ? "الصوت" : "Audio")
                 .font(.title2.weight(.semibold))
             Text(env.audio.currentAudioDuration > 0 ? env.audio.currentAudioTitle : (arabic ? "اختر مقطعاً من المكتبة" : "Choose a track from your library"))
@@ -30,12 +34,33 @@ public struct AppCoordinatorView: View {
                 .accessibilityLabel(env.audio.isPlayingLocalAudio ? (arabic ? "إيقاف مؤقت" : "Pause") : (arabic ? "تشغيل" : "Play"))
             }
             Button(arabic ? "مكتبة الصوت" : "Audio library") { env.activeSection = .music }
-                .frame(minHeight: 48)
-            Spacer()
+                .buttonStyle(CockpitButtonStyle(palette: env.palette))
+            Spacer(minLength: 12)
+            Divider()
+            Button { env.activeSection = .performance } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(env.translated("الرحلة الحالية", "Current trip")).font(.subheadline)
+                    Text(String(format: "%.1f %@", env.location.tripDistanceKM, env.translated("كم", "km")))
+                        .font(.title2.weight(.semibold)).monospacedDigit()
+                }
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            }
+            .buttonStyle(.plain)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(env.palette.surface)
+        .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
+    }
+
+    private var compactAudioControl: some View {
+        let playing = env.audio.isPlayingLocalAudio
+        return Button { env.audio.togglePlayPause() } label: {
+            Label(playing ? env.translated("إيقاف مؤقت", "Pause") : env.translated("تشغيل", "Play"),
+                  systemImage: playing ? "pause.fill" : "play.fill")
+                .labelStyle(.iconOnly)
+        }
+        .buttonStyle(CockpitButtonStyle(palette: env.palette))
     }
 
     private var theaterFullScreen: Bool {
@@ -59,12 +84,20 @@ public struct AppCoordinatorView: View {
                     switch env.activeSection {
                     case .home, .navigation:
                         GeometryReader { geometry in
+                            let split = showAudio && geometry.size.width >= 840
                             HStack(spacing: 0) {
+                                if split && !controlsOnRight { driveAudioPanel.frame(width: 240) }
                                 NavigationDriveView()
-                                if showAudio && geometry.size.width >= 850 {
-                                    driveAudioPanel.frame(width: 248)
-                                }
+                                    .environment(\.layoutDirection, env.language.isRTL ? .rightToLeft : .leftToRight)
+                                    .overlay(alignment: .bottom) {
+                                        if !split && env.audio.currentAudioURL != nil {
+                                            compactAudioControl
+                                                .padding(.bottom, 16)
+                                        }
+                                    }
+                                if split && controlsOnRight { driveAudioPanel.frame(width: 240) }
                             }
+                            .environment(\.layoutDirection, .leftToRight)
                         }
                     case .performance:
                         PerformanceHUDView()
@@ -140,8 +173,19 @@ public struct AppCoordinatorView: View {
                 env.parkedConfirmed = false
                 env.activeVideoItem = nil
                 env.inAppBrowser.webView.stopLoading()
-                env.inAppBrowser.webView.pauseAllMediaPlayback(completionHandler: nil)
+                env.inAppBrowser.webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+                env.inAppBrowser.webView.closeAllMediaPresentations(completionHandler: nil)
                 if env.activeSection == .cinema { env.activeSection = .navigation }
+            }
+        }
+        .onChange(of: env.activeVideoItem?.id) { _, item in
+            if item != nil && env.audio.isPlayingLocalAudio { env.audio.togglePlayPause() }
+        }
+        .onChange(of: env.parkedConfirmed) { _, confirmed in
+            env.inAppBrowser.webView.setAllMediaPlaybackSuspended(!confirmed, completionHandler: nil)
+            if !confirmed {
+                env.inAppBrowser.webView.closeAllMediaPresentations(completionHandler: nil)
+                env.wifiDrop.stop()
             }
         }
         .onChange(of: scenePhase) { _, phase in

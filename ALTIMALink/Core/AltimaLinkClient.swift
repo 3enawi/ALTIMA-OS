@@ -18,6 +18,7 @@ public final class AltimaLinkClient: ObservableObject {
     @Published public private(set) var stateMachine = ConnectionStateMachine()
     @Published public private(set) var connectedHostName: String?
     @Published public private(set) var activeTransportLabel: String = "Searching..."
+    @Published public private(set) var incomingDestination: DestinationPayload?
     @Published public private(set) var remoteLibrary: [RemoteMediaItem] = []
     @Published public private(set) var lastStatus: PlaybackStatusPayload?
     @Published public private(set) var logs: [String] = []
@@ -307,6 +308,8 @@ public final class AltimaLinkClient: ObservableObject {
         case let .hello(payload):
             connectedHostName = payload.deviceName
             appendLog("Paired with \(payload.deviceName)")
+        case let .destination(destination):
+            incomingDestination = destination
         case let .playbackStatus(status):
             lastStatus = status
             if let library = status.library { remoteLibrary = library }
