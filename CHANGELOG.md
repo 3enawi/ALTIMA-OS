@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Cinema add-ons and live catalogs
+
+- Added encrypted on-device configuration, public manifest parsing, catalogs, title and episode stream lookup, and compatible HTTPS subtitles. Added source quality ordering and adaptive playback targets for slower links.
+
 ## Cinema discovery
 
 - Added TMDB discovery, title search, posters, details, and seasons and episodes. Added optional OMDb ratings by IMDb identifier. Service credentials are entered on-device and kept in Keychain.

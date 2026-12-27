@@ -1,5 +1,13 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Cinema add-ons
+
+Use Cinema → Add-ons & live → Add manifest URL. The configured URL remains in device Keychain, and the list displays the provider name and host. Edit or delete an entry from its menu. Open a catalog to browse its entries, or use Show sources on a movie or episode in Discover.
+
+Playback uses HTTPS. HTTP sources offer an explicit HTTPS attempt and an external-link option. A host with only HTTP needs a provider-supplied HTTPS endpoint or a trusted relay. Torrent-only results and streams with custom headers are identified in the UI. Low-bandwidth mode prefers 480p or below and requests up to about 1.5 Mbps for adaptive playback. Fixed-rate streams require a lighter source. For example, 10 MB/s equals 80 Mbps.
+
+Only unconfigured public manifests were checked from the workstation. Workspace responses were returned for HdHub and SubDL. Other public endpoints returned 403. Configured links and live video playback still need to be verified on the iPad.
+
 ## Cinema metadata APIs
 
 Open Cinema → Discover → API keys on the iPad. Use a TMDB API Read Access Token and, optionally, one OMDb API key. OMDb is queried only after opening a title with an IMDb identifier. No credentials are bundled with the source. The metadata catalog runs independently of local playback and the existing web theater.

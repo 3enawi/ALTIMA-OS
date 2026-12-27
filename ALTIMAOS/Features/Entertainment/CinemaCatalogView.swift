@@ -13,6 +13,7 @@ struct CinemaCatalogView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var selectedTitle: CatalogTitle?
+    @State private var pendingPlayback: LocalMediaItem?
     @State private var refresh = 0
 
     private var languageCode: String { env.language == .arabic ? "ar-AE" : "en-US" }
@@ -105,8 +106,11 @@ struct CinemaCatalogView: View {
                 refresh += 1
             }
         }
-        .sheet(item: $selectedTitle) { title in
-            CinemaCatalogDetails(title: title, api: api)
+        .sheet(item: $selectedTitle, onDismiss: {
+            if let pendingPlayback { env.playAddonItem(pendingPlayback) }
+            pendingPlayback = nil
+        }) { title in
+            CinemaCatalogDetails(title: title, api: api) { pendingPlayback = $0 }
         }
     }
 
@@ -262,6 +266,7 @@ private struct CinemaCatalogDetails: View {
     @Environment(\.dismiss) private var dismiss
     let title: CatalogTitle
     let api: CatalogAPI
+    let onPlay: (LocalMediaItem) -> Void
 
     @State private var details: CatalogDetails?
     @State private var rating: CatalogRating?
@@ -297,6 +302,9 @@ private struct CinemaCatalogDetails: View {
 
                     if let imdbID = details?.externalIDs?.imdbID {
                         Text("IMDb · \(imdbID)").font(.caption).foregroundStyle(.secondary)
+                        if title.mediaType == .movie {
+                            sourceLink(title: title.name, type: "movie", videoID: imdbID)
+                        }
                     }
 
                     if let rating {
@@ -324,6 +332,9 @@ private struct CinemaCatalogDetails: View {
                                 Text("\(episode.number). \(episode.name)").font(.headline)
                                 if let overview = episode.overview, !overview.isEmpty {
                                     Text(overview).font(.callout).foregroundStyle(.secondary)
+                                }
+                                if let season, let imdbID = details?.externalIDs?.imdbID {
+                                    sourceLink(title: episode.name, type: "series", videoID: "\(imdbID):\(season):\(episode.number)")
                                 }
                             }
                             Divider()
@@ -368,6 +379,18 @@ private struct CinemaCatalogDetails: View {
             }
         }
     }
+
+    private func sourceLink(title: String, type: String, videoID: String) -> some View {
+        NavigationLink {
+            AddonSourcesView(title: title, mediaType: type, videoID: videoID, store: env.cinemaAddons) { item in
+                onPlay(item)
+                dismiss()
+            }
+        } label: {
+            Label(env.translated("عرض المصادر", "Show sources"), systemImage: "play.rectangle")
+        }
+    }
+
 }
 
 @MainActor

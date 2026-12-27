@@ -1,5 +1,11 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Cinema add-on follow-up
+
+- [x] Implement add, edit, delete, catalog browsing, source selection and HTTPS subtitle loading.
+- [ ] Validate configured manifests and live playback on iPad, including switching HLS variants at slow speeds.
+- [ ] Evaluate a trusted relay for sources that only offer HTTP or torrent results.
+
 ## Cinema discovery follow-up
 
 - [x] Implement TMDB metadata and optional OMDb title ratings.

@@ -49,6 +49,7 @@ public struct CinemaPlayerView: View {
     @State private var subtitleOffset: Double = 0
     @State private var subtitleFontSize: CGFloat = 24
     @State private var showingSubPicker = false
+    @State private var remoteSubtitleFailed = false
 
     // Parking Break Timer
     @State private var sleepMinutesRemaining: Int = 0
@@ -56,7 +57,12 @@ public struct CinemaPlayerView: View {
 
     public init(item: LocalMediaItem) {
         _currentItem = State(initialValue: item)
-        let p = AVPlayer(url: item.url)
+        let playback = AVPlayerItem(url: item.url)
+        if item.lowBandwidth == true {
+            playback.preferredPeakBitRate = 1_500_000
+            playback.preferredMaximumResolution = CGSize(width: 854, height: 480)
+        }
+        let p = AVPlayer(playerItem: playback)
         _player = State(initialValue: p)
     }
 
@@ -175,10 +181,32 @@ public struct CinemaPlayerView: View {
                 }
             }
         }
+        .task(id: currentItem.id) {
+            guard let url = currentItem.remoteSubtitleURL else { return }
+            do {
+                let data = try await AddonAPI.subtitleData(url)
+                guard !Task.isCancelled else { return }
+                let loaded = SRTSubtitleParser.parse(data: data)
+                cues = loaded
+                remoteSubtitleFailed = loaded.isEmpty
+            } catch {
+                if !Task.isCancelled { remoteSubtitleFailed = true }
+            }
+        }
+        .overlay(alignment: .top) {
+            if remoteSubtitleFailed && showControls {
+                Text(env.translated("تعذر تحميل الترجمة أو صيغتها غير مدعومة.", "Could not load this subtitle or its format is unsupported."))
+                    .font(.footnote).padding(8).background(.regularMaterial, in: Capsule())
+                    .padding(.top, 68)
+                    .allowsHitTesting(false)
+            }
+        }
         .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
             Button(env.translated("إغلاق", "Close")) { dismiss() }
         } message: {
-            Text(player.currentItem?.error?.localizedDescription ?? env.translated("تحقق من الملف أو رابط الفيديو.", "Check the file or video URL."))
+            Text(currentItem.streamURL == nil
+                 ? env.translated("تحقق من الملف.", "Check the file.")
+                 : env.translated("جرّب مصدراً آمناً آخر أو جودة أقل.", "Try another secure source or a lower quality."))
         }
         .onDisappear {
             env.library.saveResumePosition(for: currentItem.filename, seconds: currentTime)

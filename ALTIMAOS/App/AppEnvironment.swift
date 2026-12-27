@@ -58,6 +58,12 @@ public final class AppEnvironment: ObservableObject {
     @Published public var showFullScreenHUD: Bool = false
     @Published public var activeSection: AppSection = .home
     @Published public var preferredCinemaTab: Int = 2
+    let cinemaAddons = CinemaAddonStore()
+
+    func playAddonItem(_ item: LocalMediaItem) {
+        guard parkedConfirmed, !cinemaMotionDetected else { return }
+        activeVideoItem = item
+    }
 
     // Remote cinema command channel forwarded to active CinemaPlayerView
     public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
@@ -414,6 +420,7 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func resetAllData() {
+        cinemaAddons.clear()
         KeychainHelper.save("", account: CatalogAPI.tmdbAccount)
         KeychainHelper.save("", account: CatalogAPI.omdbAccount)
         clearParkingSpot()

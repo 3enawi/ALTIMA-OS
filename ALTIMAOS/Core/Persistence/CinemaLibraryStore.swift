@@ -19,6 +19,17 @@ public struct LocalMediaItem: Identifiable, Equatable, Codable {
     public var subtitleFilename: String?
     public var resumePositionSeconds: Double
     public var streamURL: URL?
+    public var remoteSubtitleURL: URL?
+    public var lowBandwidth: Bool?
+
+    static func addonStream(url: URL, title: String, subtitle: URL?, lowBandwidth: Bool) -> LocalMediaItem? {
+        guard url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return LocalMediaItem(id: UUID().uuidString, filename: "", displayTitle: title,
+                              seriesName: "", isSeries: false, season: nil, episode: nil,
+                              kind: .video, fileSizeBytes: 0, subtitleFilename: nil,
+                              resumePositionSeconds: 0, streamURL: url,
+                              remoteSubtitleURL: subtitle, lowBandwidth: lowBandwidth)
+    }
 
     public static func stream(url: URL, title: String) -> LocalMediaItem? {
         guard url.scheme?.lowercased() == "https", url.host != nil,
