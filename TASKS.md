@@ -1,5 +1,11 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Cinema discovery follow-up
+
+- [x] Implement TMDB metadata and optional OMDb title ratings.
+- [ ] Run iPad simulator tests and verify configured live requests on-device.
+- [ ] Add manifest discovery and stream selection in the add-on phase.
+
 ## Touchpad follow-up
 
 - [x] Connect touchpad gestures and video settings to the ALTIMA playback engine.

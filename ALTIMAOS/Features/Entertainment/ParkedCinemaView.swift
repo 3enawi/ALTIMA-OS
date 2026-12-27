@@ -33,6 +33,7 @@ public struct ParkedCinemaView: View {
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
+                            tabPill(env.translated("استكشف", "Discover"), index: 4, icon: "sparkle.magnifyingglass", palette: palette)
                             tabPill(l10n.localLibrary, index: 2, icon: "film", palette: palette)
                             tabPill(env.translated("المشاهدة عبر الويب", "Watch online"), index: 0, icon: "play.rectangle", palette: palette)
                             tabPill(l10n.appsAndPlatforms, index: 1, icon: "square.grid.2x2", palette: palette)
@@ -46,6 +47,7 @@ public struct ParkedCinemaView: View {
                 case 0: inAppYouTubeAndQueueTab(palette: palette)
                 case 1: appsTab(palette: palette)
                 case 2: libraryTab(palette: palette, l10n: l10n)
+                case 4: CinemaCatalogView()
                 default: splitTab(palette: palette)
                 }
             }

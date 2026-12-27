@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Cinema metadata APIs
+
+Open Cinema → Discover → API keys on the iPad. Use a TMDB API Read Access Token and, optionally, one OMDb API key. OMDb is queried only after opening a title with an IMDb identifier. No credentials are bundled with the source. The metadata catalog runs independently of local playback and the existing web theater.
+
 ## iPhone touchpad
 
 The Remote tab controls active ALTIMA playback. Video fit and speed require updated builds on both devices. Zyryn remains an external launch. Its App Store listing describes account export and Sign in with Apple, and does not document third-party library, account or playback APIs.

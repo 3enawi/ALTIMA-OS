@@ -1,0 +1,384 @@
+import SwiftUI
+
+struct CinemaCatalogView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @State private var token = KeychainHelper.read(account: CatalogAPI.tmdbAccount) ?? ""
+    @State private var omdbKey = KeychainHelper.read(account: CatalogAPI.omdbAccount) ?? ""
+    @State private var editingKeys = false
+    @State private var searchText = ""
+    @State private var query = ""
+    @State private var entries: [CatalogTitle] = []
+    @State private var lastPage = 0
+    @State private var totalPages = 0
+    @State private var loading = false
+    @State private var error: String?
+    @State private var selectedTitle: CatalogTitle?
+    @State private var refresh = 0
+
+    private var languageCode: String { env.language == .arabic ? "ar-AE" : "en-US" }
+    private var api: CatalogAPI { CatalogAPI(token: token, omdbKey: omdbKey, language: languageCode) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(env.translated("استكشف", "Discover"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { editingKeys = true } label: {
+                    Label(env.translated("مفاتيح الخدمات", "API keys"), systemImage: "key")
+                }
+            }
+
+            if token.isEmpty {
+                ContentUnavailableView {
+                    Label(env.translated("اربط TMDB للبدء", "Connect TMDB to get started"), systemImage: "film")
+                } description: {
+                    Text(env.translated("أدخل رمز القراءة لعرض الأفلام والمسلسلات. مفتاح OMDb اختياري.",
+                                        "Enter your read token to browse films and series. The OMDb key is optional."))
+                } actions: {
+                    Button(env.translated("إدخال المفاتيح", "Enter keys")) { editingKeys = true }
+                }
+            } else {
+                searchBar
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if !entries.isEmpty {
+                            Text(query.isEmpty ? env.translated("الرائج هذا الأسبوع", "Trending this week")
+                                 : env.translated("نتائج البحث", "Search results"))
+                                .font(.headline)
+                            posterGrid
+                        }
+
+                        if loading {
+                            ProgressView().frame(maxWidth: .infinity).padding()
+                        } else if let error {
+                            VStack(spacing: 10) {
+                                Text(error).multilineTextAlignment(.center)
+                                Button(env.translated("إعادة المحاولة", "Try again")) {
+                                    Task { await loadPage(lastPage + 1) }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        } else if entries.isEmpty && lastPage > 0 {
+                            Text(env.translated("ما لقينا أفلام أو مسلسلات بهذا البحث.",
+                                                "No movies or series matched that search."))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if !loading && error == nil && lastPage > 0 && lastPage < totalPages {
+                            Button(env.translated("عرض المزيد", "Load more")) {
+                                Task { await loadPage(lastPage + 1) }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(env.translated("مصادر البيانات", "Credits")).font(.caption.weight(.semibold))
+                            if let url = URL(string: "https://www.themoviedb.org") {
+                                Link(destination: url) {
+                                    Image("TMDBAttribution").resizable().scaledToFit()
+                                        .frame(width: 80, height: 20)
+                                        .accessibilityLabel("TMDB")
+                                }
+                            }
+                            Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.bottom, 12)
+                }
+            }
+        }
+        .task(id: RequestKey(query: query, language: languageCode, refresh: refresh)) {
+            entries = []
+            lastPage = 0
+            totalPages = 0
+            error = nil
+            if !token.isEmpty { await loadPage(1, reset: true) }
+            else { activeLoad = nil; loading = false }
+        }
+        .sheet(isPresented: $editingKeys) {
+            CatalogCredentialsSheet(token: token, omdbKey: omdbKey) { token, key in
+                self.token = token
+                omdbKey = key
+                refresh += 1
+            }
+        }
+        .sheet(item: $selectedTitle) { title in
+            CinemaCatalogDetails(title: title, api: api)
+        }
+    }
+
+    private struct RequestKey: Equatable {
+        let query: String
+        let language: String
+        let refresh: Int
+    }
+
+    private var searchBar: some View {
+        HStack {
+            TextField(env.translated("ابحث عن فيلم أو مسلسل", "Search movies or series"), text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.search)
+                .onSubmit { submitSearch() }
+            Button(env.translated("بحث", "Search")) { submitSearch() }
+            if !query.isEmpty || !searchText.isEmpty {
+                Button(env.translated("مسح", "Clear")) {
+                    searchText = ""
+                    submitSearch()
+                }
+            }
+        }
+    }
+
+    private var posterGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 125, maximum: 180), spacing: 16)], spacing: 18) {
+            ForEach(entries) { title in
+                Button {
+                    selectedTitle = title
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        CatalogPoster(url: title.posterURL)
+                        Text(title.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text([title.mediaType == .movie ? env.translated("فيلم", "Movie")
+                              : env.translated("مسلسل", "Series"), title.year].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func submitSearch() {
+        let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query == term { refresh += 1 } else { query = term }
+    }
+
+    @State private var activeLoad: UUID?
+
+    @MainActor private func loadPage(_ page: Int, reset: Bool = false) async {
+        guard reset || !loading else { return }
+        let loadID = UUID()
+        activeLoad = loadID
+        let search = query
+        error = nil
+        loading = true
+        defer {
+            if activeLoad == loadID { loading = false }
+        }
+
+        do {
+            let response = try await api.titles(query: search, page: page)
+            guard !Task.isCancelled, activeLoad == loadID else { return }
+            var known = Set(entries.map(\.id))
+            entries += response.titles.filter { known.insert($0.id).inserted }
+            lastPage = response.page
+            totalPages = min(response.totalPages, 500)
+        } catch {
+            guard !Task.isCancelled, activeLoad == loadID else { return }
+            self.error = catalogError(error, env: env)
+        }
+    }
+}
+
+private struct CatalogPoster: View {
+    let url: URL?
+
+    var body: some View {
+        Color.secondary.opacity(0.12)
+            .aspectRatio(2 / 3, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else if url != nil && phase.error == nil {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "film").font(.title).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct CatalogCredentialsSheet: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    @State var token: String
+    @State var omdbKey: String
+    @State private var saveFailed = false
+    let onSave: (String, String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("TMDB") {
+                    SecureField(env.translated("رمز القراءة API Read Access Token", "API Read Access Token"), text: $token)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Section("OMDb") {
+                    SecureField(env.translated("مفتاح واحد اختياري", "One optional API key"), text: $omdbKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                if saveFailed {
+                    Text(env.translated("تعذّر الحفظ في Keychain. جرّب مرة ثانية.",
+                                        "Keychain couldn’t save the configuration. Try again."))
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle(env.translated("مفاتيح الخدمات", "API keys"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(env.translated("إلغاء", "Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(env.translated("حفظ", "Save")) {
+                        let tmdb = token.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let omdb = omdbKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard KeychainHelper.save(tmdb, account: CatalogAPI.tmdbAccount),
+                              KeychainHelper.save(omdb, account: CatalogAPI.omdbAccount) else {
+                            saveFailed = true
+                            return
+                        }
+                        onSave(tmdb, omdb)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CinemaCatalogDetails: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    let title: CatalogTitle
+    let api: CatalogAPI
+
+    @State private var details: CatalogDetails?
+    @State private var rating: CatalogRating?
+    @State private var ratingUnavailable = false
+    @State private var detailError: String?
+    @State private var season: Int?
+    @State private var episodes: [CatalogEpisode] = []
+    @State private var episodeError: String?
+    @State private var episodeLoading = false
+    @State private var reload = 0
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .top, spacing: 16) {
+                        CatalogPoster(url: title.posterURL).frame(width: 108)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(title.name).font(.title2.bold())
+                            if let year = title.year { Text(year).foregroundStyle(.secondary) }
+                            if let overview = [details?.overview, title.overview].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
+                                Text(overview).font(.callout)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    if let detailError {
+                        Text(detailError).foregroundStyle(.secondary)
+                        Button(env.translated("إعادة المحاولة", "Try again")) { reload += 1 }
+                    } else if details == nil {
+                        ProgressView()
+                    }
+
+                    if let imdbID = details?.externalIDs?.imdbID {
+                        Text("IMDb · \(imdbID)").font(.caption).foregroundStyle(.secondary)
+                    }
+
+                    if let rating {
+                        ForEach(rating.ratings ?? []) { value in
+                            LabeledContent(value.source, value: value.value)
+                        }
+                        if (rating.ratings ?? []).isEmpty, let value = rating.imdbRating, value != "N/A" {
+                            LabeledContent("IMDb", value: value)
+                        }
+                        Text("OMDb").font(.caption).foregroundStyle(.secondary)
+                    } else if ratingUnavailable {
+                        Text(env.translated("تقييمات OMDb غير متاحة لهذا العنوان حالياً.",
+                                            "OMDb ratings are currently unavailable for this title."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+
+                    if let seasons = details?.seasons, !seasons.isEmpty {
+                        Picker(env.translated("الموسم", "Season"), selection: $season) {
+                            ForEach(seasons) { item in Text(item.name).tag(Optional(item.number)) }
+                        }
+                        if episodeLoading { ProgressView() }
+                        if let episodeError { Text(episodeError).foregroundStyle(.secondary) }
+                        ForEach(episodes) { episode in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("\(episode.number). \(episode.name)").font(.headline)
+                                if let overview = episode.overview, !overview.isEmpty {
+                                    Text(overview).font(.callout).foregroundStyle(.secondary)
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+            }
+            .toolbar { Button(env.translated("تم", "Done")) { dismiss() } }
+            .task(id: reload) {
+                detailError = nil
+                do {
+                    let data = try await api.details(for: title)
+                    guard !Task.isCancelled else { return }
+                    details = data
+                    season = data.seasons?.first(where: { $0.number > 0 })?.number ?? data.seasons?.first?.number
+                    if !api.omdbKey.isEmpty, let id = data.externalIDs?.imdbID {
+                        do {
+                            let value = try await api.rating(imdbID: id)
+                            if !Task.isCancelled { rating = value }
+                        } catch {
+                            if !Task.isCancelled { ratingUnavailable = true }
+                        }
+                    }
+                } catch {
+                    if !Task.isCancelled { detailError = catalogError(error, env: env) }
+                }
+            }
+            .task(id: season) {
+                episodes = []
+                episodeError = nil
+                guard let season else { return }
+                episodeLoading = true
+                defer { if !Task.isCancelled { episodeLoading = false } }
+                do {
+                    let values = try await api.episodes(for: title, season: season)
+                    if !Task.isCancelled { episodes = values }
+                } catch {
+                    if !Task.isCancelled { episodeError = catalogError(error, env: env) }
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+private func catalogError(_ error: Error, env: AppEnvironment) -> String {
+    switch error as? CatalogAPI.Failure {
+    case .invalidCredentials:
+        return env.translated("الخدمة رفضت المفتاح. راجع مفاتيح الخدمات.", "The service rejected the key. Check API keys.")
+    case .rateLimited:
+        return env.translated("وصلت لحد الطلبات. جرّب بعد قليل.", "Request limit reached. Try again later.")
+    default:
+        return env.translated("تعذّر تحميل البيانات. تحقق من الإنترنت وحاول مرة ثانية.",
+                              "Couldn’t load data. Check your connection and try again.")
+    }
+}

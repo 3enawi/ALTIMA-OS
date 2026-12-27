@@ -414,6 +414,8 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func resetAllData() {
+        KeychainHelper.save("", account: CatalogAPI.tmdbAccount)
+        KeychainHelper.save("", account: CatalogAPI.omdbAccount)
         clearParkingSpot()
         library.resetAllLocalData()
         dimLevel = 0

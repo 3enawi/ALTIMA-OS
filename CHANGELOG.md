@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Cinema discovery
+
+- Added TMDB discovery, title search, posters, details, and seasons and episodes. Added optional OMDb ratings by IMDb identifier. Service credentials are entered on-device and kept in Keychain.
+
 ## Pro remote touchpad
 
 - Added iPhone gestures for play, pause, relative seeking, volume and video fit or fill. Added synchronized video speed controls.
