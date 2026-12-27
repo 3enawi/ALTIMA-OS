@@ -173,6 +173,11 @@ public final class AudioEngineService: ObservableObject, AudioRenderer {
         }
     }
 
+    public func adjustPlaybackVolume(by delta: Double) {
+        guard delta.isFinite else { return }
+        playerNode.volume = Float(min(max(Double(playerNode.volume) + delta, 0), 1))
+    }
+
     public func togglePlayPause() {
         guard audioFile != nil else { return }
         if isPlayingLocalAudio {

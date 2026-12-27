@@ -192,6 +192,7 @@ public struct LinkHomeView: View {
 
     private var remoteTab: some View {
         NavigationStack {
+            ScrollView {
             VStack(spacing: 18) {
                 VStack(spacing: 4) {
                     Text(client.lastStatus?.title ?? "Ready for Cinema Remote")
@@ -205,8 +206,13 @@ public struct LinkHomeView: View {
                 .frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 16).fill(card))
 
+                if let status = client.lastStatus, status.duration.isFinite, status.duration > 0 {
+                    ProgressView(value: min(max(status.currentTime, 0), status.duration), total: status.duration)
+                        .accessibilityLabel("Playback progress")
+                }
+
                 // Main transport cluster
-                HStack(spacing: 24) {
+                HStack(spacing: 10) {
                     remoteCircle("backward.end.fill") { sendCmd(.previousEpisode) }
                     remoteCircle("gobackward.10") { sendCmd(.seekDelta, num: -10) }
                     Button { sendCmd(.playPause) } label: {
@@ -221,6 +227,10 @@ public struct LinkHomeView: View {
                 }
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    remoteTile("Volume −", icon: "speaker.minus.fill") { sendCmd(.volumeDelta, num: -0.1) }
+                    remoteTile("Volume +", icon: "speaker.plus.fill") { sendCmd(.volumeDelta, num: 0.1) }
+                    remoteTile("Open Zyryn", icon: "play.tv") { sendCmd(.openZyryn) }
+                    remoteTile("Refresh videos", icon: "arrow.clockwise") { sendCmd(.requestLibrary) }
                     remoteTile("Subtitles", icon: "captions.bubble.fill") { sendCmd(.toggleSubtitles) }
                     remoteTile("Touch Lock", icon: "lock.fill") { sendCmd(.toggleTouchLock) }
                     remoteTile("Sync -0.5s", icon: "minus.circle") { sendCmd(.subtitleOffsetDelta, num: -0.5) }
@@ -231,11 +241,29 @@ public struct LinkHomeView: View {
                     remoteTile("Night / Day", icon: "circle.lefthalf.filled") { sendCmd(.toggleNightMode) }
                 }
 
-                Spacer()
+                if !client.remoteLibrary.isEmpty {
+                    Menu {
+                        ForEach(client.remoteLibrary) { video in
+                            Button(video.title) {
+                                client.send(.remoteCommand(CinemaRemoteCommand(kind: .playLibraryItem, stringValue: video.id)))
+                            }
+                        }
+                    } label: {
+                        Label("Play from iPad library", systemImage: "film.stack")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                }
+
+                Text("Confirm Parked Mode on the iPad before opening a video or Zyryn.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
             .padding()
+            }
             .background(bg)
             .navigationTitle("Cinema Remote")
+            .onAppear { sendCmd(.requestLibrary) }
         }
     }
 
@@ -245,7 +273,7 @@ public struct LinkHomeView: View {
                 VStack(spacing: 16) {
                     // Cast URL to Watch Queue
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Cast Video / Zyryn / YouTube Link").font(.headline)
+                        Text("Send a video or web link").font(.headline)
                         TextField("Title (optional)", text: $castTitle)
                             .padding(10)
                             .background(RoundedRectangle(cornerRadius: 10).fill(bg))
@@ -264,13 +292,9 @@ public struct LinkHomeView: View {
                                 .background(RoundedRectangle(cornerRadius: 10).fill(bg))
                                 .foregroundStyle(.white).bold()
                         }
-                        Button("Quick Cast Zyryn App Store Link") {
-                            castTitle = "Zyryn"
-                            castURL = "https://apps.apple.com/app/id6789322932"
-                            sendCast(enqueue: true)
-                        }
-                        .font(.caption.bold())
-                        .foregroundStyle(accent)
+                        Text("Direct HTTPS video links use the ALTIMA player in Parked Mode.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .padding()
                     .background(RoundedRectangle(cornerRadius: 16).fill(card))
@@ -288,25 +312,34 @@ public struct LinkHomeView: View {
                                 .foregroundStyle(.white).bold()
                         }
                         ForEach(Array(placeResults.enumerated()), id: \.offset) { _, item in
-                            Button {
-                                client.send(.destination(DestinationPayload(
-                                    name: item.name ?? "Destination",
-                                    address: item.placemark.title ?? "",
-                                    latitude: item.placemark.coordinate.latitude,
-                                    longitude: item.placemark.coordinate.longitude
-                                )))
-                            } label: {
-                                HStack {
-                                    Image(systemName: "mappin.circle.fill").foregroundStyle(accent)
-                                    VStack(alignment: .leading) {
-                                        Text(item.name ?? "Place").font(.subheadline.bold()).foregroundStyle(.white)
-                                        Text(item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            HStack(spacing: 8) {
+                                Button {
+                                    client.send(.destination(DestinationPayload(
+                                        name: item.name ?? "Destination",
+                                        address: item.placemark.title ?? "",
+                                        latitude: item.placemark.coordinate.latitude,
+                                        longitude: item.placemark.coordinate.longitude
+                                    )))
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "mappin.circle.fill").foregroundStyle(accent)
+                                        VStack(alignment: .leading) {
+                                            Text(item.name ?? "Place").font(.subheadline.bold()).foregroundStyle(.white)
+                                            Text(item.placemark.title ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Text("Send").font(.caption.bold()).foregroundStyle(accent)
                                     }
-                                    Spacer()
-                                    Text("Send").font(.caption.bold()).foregroundStyle(accent)
+                                    .padding(10)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(bg))
                                 }
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(bg))
+                                if let url = googleDirectionsURL(for: item) {
+                                    Link(destination: url) {
+                                        Image(systemName: "arrow.turn.up.right")
+                                            .frame(width: 44, height: 44)
+                                    }
+                                    .accessibilityLabel("Directions in Google Maps on iPhone")
+                                }
                             }
                         }
                     }
@@ -332,6 +365,17 @@ public struct LinkHomeView: View {
                 }
             }
         }
+    }
+
+    private func googleDirectionsURL(for item: MKMapItem) -> URL? {
+        var components = URLComponents(string: "https://www.google.com/maps/dir/")
+        let coordinate = item.placemark.coordinate
+        components?.queryItems = [
+            URLQueryItem(name: "api", value: "1"),
+            URLQueryItem(name: "destination", value: "\(coordinate.latitude),\(coordinate.longitude)"),
+            URLQueryItem(name: "travelmode", value: "driving")
+        ]
+        return components?.url
     }
 
     private func remoteCircle(_ icon: String, action: @escaping () -> Void) -> some View {

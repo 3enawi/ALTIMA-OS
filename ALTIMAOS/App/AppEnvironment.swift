@@ -157,11 +157,10 @@ public final class AppEnvironment: ObservableObject {
                 self.library.watchQueue.append(item)
             } else {
                 self.library.watchQueue.insert(item, at: 0)
-                if let url = URL(string: payload.urlString), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                    self.inAppBrowser.load(urlString: payload.urlString)
-                    self.preferredCinemaTab = 0 // Open directly inside In-App YouTube / Theater tab
-                    self.activeSection = .cinema
-                }
+                self.preferredCinemaTab = 0
+                self.activeSection = .cinema
+                self.playCinemaLink(item)
+
             }
         }
         linkServer.onRemoteCommand = { [weak self] cmd in
@@ -220,14 +219,47 @@ public final class AppEnvironment: ObservableObject {
         }
     }
 
+    public func playCinemaLink(_ item: WatchQueueItem) {
+        guard parkedConfirmed, !cinemaMotionDetected, let url = URL(string: item.urlString),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        if let stream = LocalMediaItem.stream(url: url, title: item.title) {
+            activeVideoItem = stream
+        } else {
+            inAppBrowser.load(urlString: url.absoluteString)
+        }
+    }
+
     public func openInAppYouTube() {
         inAppBrowser.load(urlString: "https://m.youtube.com")
         preferredCinemaTab = 0
         activeSection = .cinema
     }
 
+    public var cinemaMotionDetected: Bool {
+        location.source != .unavailable && location.source != .simulatedDrive && location.currentSpeedKMH >= 5
+    }
+
     public func handleRemoteCommand(_ cmd: CinemaRemoteCommand) {
         switch cmd.kind {
+        case .requestLibrary:
+            broadcastPlaybackStatus(includeLibrary: true)
+            return
+        case .playLibraryItem:
+            guard parkedConfirmed, !cinemaMotionDetected, let id = cmd.stringValue,
+                  let video = library.items.first(where: { $0.id == id && $0.kind == .video }) else { return }
+            activeSection = .cinema
+            activeVideoItem = video
+        case .openZyryn:
+            activeSection = .cinema
+            preferredCinemaTab = 1
+            guard parkedConfirmed, !cinemaMotionDetected else { return }
+            openExternalURL(primary: "zyryn://", fallback: "https://apps.apple.com/app/id6789322932")
+        case .volumeDelta:
+            if activeVideoItem != nil {
+                onCinemaRemoteCommand?(cmd)
+            } else if let delta = cmd.numericValue {
+                audio.adjustPlaybackVolume(by: delta)
+            }
         case .toggleHUD:
             showFullScreenHUD.toggle()
         case .toggleNightMode:
@@ -248,7 +280,7 @@ public final class AppEnvironment: ObservableObject {
         default:
             onCinemaRemoteCommand?(cmd)
         }
-        broadcastPlaybackStatus()
+        if activeVideoItem == nil { broadcastPlaybackStatus() }
     }
 
     private func handleVoiceAction(_ action: VoiceAction) {
@@ -276,7 +308,8 @@ public final class AppEnvironment: ObservableObject {
         duration: Double? = nil,
         subtitleEnabled: Bool? = nil,
         subtitleOffset: Double? = nil,
-        touchLocked: Bool? = nil
+        touchLocked: Bool? = nil,
+        includeLibrary: Bool = false
     ) {
         let status = PlaybackStatusPayload(
             title: title ?? activeVideoItem?.displayTitle ?? audio.currentAudioTitle,
@@ -288,7 +321,10 @@ public final class AppEnvironment: ObservableObject {
             subtitleOffset: subtitleOffset ?? 0,
             dimLevel: dimLevel,
             touchLocked: touchLocked ?? false,
-            activeSection: activeSection.rawValue
+            activeSection: activeSection.rawValue,
+            library: includeLibrary ? library.items.filter { parkedConfirmed && !cinemaMotionDetected && $0.kind == .video }.prefix(100).map {
+                RemoteMediaItem(id: $0.id, title: $0.displayTitle)
+            } : nil
         )
         linkServer.send(.playbackStatus(status))
     }

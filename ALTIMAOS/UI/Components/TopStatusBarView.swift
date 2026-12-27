@@ -7,7 +7,7 @@ public struct TopStatusBarView: View {
     let l10n: L10n
 
     public var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+        TimelineView(.periodic(from: .now, by: 15.0)) { context in
             HStack(spacing: 14) {
                 HStack(spacing: 8) {
                     Rectangle()
@@ -26,10 +26,6 @@ public struct TopStatusBarView: View {
                     .monospacedDigit()
                     .foregroundStyle(palette.primaryText)
 
-                Text(dateString(for: context.date))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(palette.secondaryText)
-
                 if let temp = env.weather.temperatureC {
                     divider
                     HStack(spacing: 4) {
@@ -44,33 +40,17 @@ public struct TopStatusBarView: View {
 
                 Spacer()
 
-                // Compact hairline telemetry strip (zero bloated bubble pills)
-                HStack(spacing: 12) {
+                Button { env.activeSection = .connections } label: {
                     statusToken(
-                        icon: env.audio.isAUXConnected ? "cable.connector" : (env.audio.isBluetoothAudio ? "wave.3.right" : "speaker.wave.2"),
-                        text: env.audio.isAUXConnected ? "AUX" : (env.audio.isBluetoothAudio ? "BT" : "SPK"),
-                        tint: env.audio.isAUXConnected ? .green : palette.secondaryText
+                        icon: "iphone",
+                        text: env.linkServer.connectedPeerName != nil
+                            ? (l10n.lang == .arabic ? "متصل" : "Connected")
+                            : (l10n.lang == .arabic ? "ربط الهاتف" : "Connect phone"),
+                        tint: env.linkServer.connectedPeerName != nil ? .green : palette.secondaryText
                     )
-
-                    divider
-
-                    statusToken(
-                        icon: env.linkServer.connectedPeerName != nil ? "iphone.radiowaves.left.and.right" : (env.network.isNetworkAvailable ? "wifi" : "wifi.slash"),
-                        text: env.linkServer.connectedPeerName != nil ? env.linkServer.activeTransportLabel.uppercased() : env.network.pathSummary.uppercased(),
-                        tint: env.linkServer.connectedPeerName != nil ? .green : (env.network.isNetworkAvailable ? palette.secondaryText : .orange)
-                    )
-
-                    divider
-
-                    let pct = env.health.batteryLevelPercent
-                    statusToken(
-                        icon: env.health.isCharging ? "battery.100percent.bolt" : "battery.75percent",
-                        text: pct >= 0 ? "\(pct)%" : "--%",
-                        tint: env.health.isCharging ? .green : (pct >= 0 && pct <= 20 ? .red : palette.primaryText)
-                    )
+                    .frame(minHeight: 44)
                 }
-
-                divider
+                .buttonStyle(.plain)
 
                 Button {
                     env.voice.toggleListening(preferArabic: env.language == .arabic)
@@ -78,7 +58,7 @@ public struct TopStatusBarView: View {
                     Image(systemName: env.voice.isListening ? "mic.fill" : "mic")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(env.voice.isListening ? palette.accent : palette.primaryText)
-                        .frame(width: 30, height: 28)
+                        .frame(width: 44, height: 44)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(env.voice.isListening ? palette.accent.opacity(0.22) : palette.surface)
@@ -88,7 +68,7 @@ public struct TopStatusBarView: View {
                 .accessibilityLabel(l10n.voiceCmd)
             }
             .padding(.horizontal, 16)
-            .frame(height: 42)
+            .frame(height: 50)
             .background(palette.background)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(palette.border).frame(height: 0.75)
@@ -116,7 +96,7 @@ public struct TopStatusBarView: View {
 
     private func timeString(for date: Date) -> String {
         let df = DateFormatter()
-        df.dateFormat = "HH:mm:ss"
+        df.dateFormat = "HH:mm"
         return df.string(from: date)
     }
 

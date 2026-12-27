@@ -3,17 +3,42 @@ import SwiftUI
 /// Machined 62pt Full-Width Bottom Horizontal Switchgear Rail (frees 100% of 1080pt iPad width).
 public struct PersistentDockView: View {
     @Binding var selectedSection: AppSection
+    @Binding var showAudio: Bool
     let palette: AltimaPalette
     let l10n: L10n
 
     private let railSections: [AppSection] = [
-        .home, .cinema, .music, .performance, .connections, .diagnostics, .settings
+        .home, .music, .cinema
     ]
 
     public var body: some View {
         HStack(spacing: 0) {
             ForEach(railSections) { section in
                 railButton(for: section)
+            }
+            if selectedSection == .home || selectedSection == .navigation {
+                Button {
+                    showAudio.toggle()
+                } label: {
+                    Label(
+                        showAudio ? (l10n.lang == .arabic ? "خريطة كاملة" : "Full map") : (l10n.lang == .arabic ? "الخريطة والصوت" : "Map + audio"),
+                        systemImage: showAudio ? "arrow.up.left.and.arrow.down.right" : "rectangle.split.2x1"
+                    )
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(.plain)
+            }
+            Menu {
+                ForEach([AppSection.performance, .connections, .diagnostics, .settings]) { section in
+                    Button { selectedSection = section } label: {
+                        Label(l10n.label(for: section), systemImage: section.iconName)
+                    }
+                }
+            } label: {
+                Label(l10n.lang == .arabic ? "المزيد" : "More", systemImage: "ellipsis.circle")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
             }
         }
         .frame(height: 62)
@@ -40,8 +65,7 @@ public struct PersistentDockView: View {
                     .font(.system(size: 18, weight: isActive ? .bold : .medium))
                     .foregroundStyle(isActive ? palette.primaryText : palette.secondaryText)
                 Text(shortLabel(for: section))
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .tracking(0.6)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(isActive ? palette.primaryText : palette.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 4)

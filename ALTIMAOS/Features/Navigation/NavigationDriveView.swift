@@ -404,18 +404,18 @@ public struct DarkMapKitView: UIViewRepresentable {
                     }
                     cg.restoreGState()
 
-                    // Machined center chevron puck
-                    cg.setFillColor(UIColor.white.cgColor)
-                    cg.fillEllipse(in: CGRect(x: 35, y: 35, width: 26, height: 26))
-                    let chevron = UIBezierPath()
-                    chevron.move(to: CGPoint(x: 48, y: 39))
-                    chevron.addLine(to: CGPoint(x: 56, y: 55))
-                    chevron.addLine(to: CGPoint(x: 48, y: 51))
-                    chevron.addLine(to: CGPoint(x: 40, y: 55))
-                    chevron.close()
-                    cg.setFillColor(UIColor(red: 220 / 255, green: 38 / 255, blue: 38 / 255, alpha: 1.0).cgColor)
-                    cg.addPath(chevron.cgPath)
-                    cg.fillPath()
+                    // Lightweight top-down sedan drawn into the reused vehicle marker.
+                    cg.setFillColor(UIColor.black.withAlphaComponent(0.55).cgColor)
+                    cg.fillEllipse(in: CGRect(x: 32, y: 26, width: 32, height: 53))
+                    func paint(_ rect: CGRect, radius: CGFloat, color: UIColor) {
+                        color.setFill()
+                        UIBezierPath(roundedRect: rect, cornerRadius: radius).fill()
+                    }
+                    paint(CGRect(x: 36, y: 22, width: 24, height: 48), radius: 8, color: .white)
+                    paint(CGRect(x: 39, y: 32, width: 18, height: 11), radius: 4, color: .darkGray)
+                    paint(CGRect(x: 40, y: 52, width: 16, height: 8), radius: 3, color: .darkGray)
+                    paint(CGRect(x: 38, y: 63, width: 6, height: 3), radius: 1, color: .systemRed)
+                    paint(CGRect(x: 52, y: 63, width: 6, height: 3), radius: 1, color: .systemRed)
                 }
                 let relativeDeg = vehicle.heading - mapView.camera.heading
                 view.transform = CGAffineTransform(rotationAngle: CGFloat(relativeDeg * .pi / 180.0))
@@ -663,8 +663,8 @@ public struct NavigationDriveView: View {
                     // Swiss Typographic Speedometer (No heavy box)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(Int(env.location.currentSpeedKMH.rounded()))")
-                                .font(.system(size: 74, weight: .thin, design: .default))
+                            Text(env.location.source == .unavailable ? "—" : "\(Int(env.location.currentSpeedKMH.rounded()))")
+                                .font(.system(size: 62, weight: .semibold, design: .default))
                                 .monospacedDigit()
                                 .foregroundStyle(mapStyle == .daylight ? Color.black : Color.white)
                                 .shadow(color: .black.opacity(mapStyle == .daylight ? 0.1 : 0.7), radius: 8, x: 0, y: 2)
@@ -677,17 +677,7 @@ public struct NavigationDriveView: View {
                                     .foregroundStyle(mapStyle == .daylight ? Color.black.opacity(0.7) : Color.white.opacity(0.75))
                             }
                         }
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(env.location.source == .unavailable ? Color.orange : Color.green)
-                                .frame(width: 6, height: 6)
-                            Text(env.linkServer.connectedPeerName != nil ? env.linkServer.activeTransportLabel : env.location.sourceLabel)
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .foregroundStyle(mapStyle == .daylight ? Color.black.opacity(0.8) : Color.white.opacity(0.8))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(machinedPanel(palette: palette, radius: 6))
+
                     }
 
                     Spacer()
@@ -695,26 +685,6 @@ public struct NavigationDriveView: View {
                     // Bottom-Right Machined Switch Stack + Quick Jump Pills
                     VStack(alignment: .trailing, spacing: 8) {
                         HStack(spacing: 6) {
-                            Button {
-                                env.location.toggleSimulatedDrive()
-                                if env.location.isSimulatingDrive {
-                                    isFollowingUser = true
-                                    isNavigating3D = true
-                                }
-                            } label: {
-                                Text(env.location.isSimulatingDrive ? "STOP" : "SIM")
-                                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                                    .foregroundStyle(env.location.isSimulatingDrive ? Color.black : Color.orange)
-                                    .frame(width: 50, height: 40)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .fill(env.location.isSimulatingDrive ? Color.orange : palette.surface.opacity(0.92))
-                                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(env.location.isSimulatingDrive ? Color.orange : Color.orange.opacity(0.6), lineWidth: 1))
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(env.language == .arabic ? "تجربة قيادة محاكاة" : "Simulated Test Drive")
-
                             Button {
                                 isFollowingUser = true
                                 isNavigating3D.toggle()
@@ -758,43 +728,13 @@ public struct NavigationDriveView: View {
                             .buttonStyle(.plain)
                         }
 
-                        // Compact Pinned Zyryn & In-App YouTube Jump Pills
-                        HStack(spacing: 6) {
-                            Button {
-                                if env.parkedConfirmed {
-                                    env.openExternalURL(primary: "zyryn://", fallback: "https://apps.apple.com/app/id6789322932")
-                                } else {
-                                    env.preferredCinemaTab = 1
-                                    env.activeSection = .cinema
-                                }
-                            } label: {
-                                Label("ZYRYN", systemImage: "play.tv.fill")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 32)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(palette.accent))
-                            }
-                            .buttonStyle(.plain)
 
-                            Button {
-                                env.openInAppYouTube()
-                            } label: {
-                                Label("YOUTUBE", systemImage: "play.rectangle.fill")
-                                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                                    .foregroundStyle(palette.primaryText)
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 32)
-                                    .background(machinedPanel(palette: palette, radius: 8))
-                            }
-                            .buttonStyle(.plain)
-                        }
                     }
                 }
             }
             .padding(14)
 
-            if env.location.isSimulatingDrive {
+            if env.location.source == .simulatedDrive {
                 VStack {
                     HStack(spacing: 8) {
                         Image(systemName: "steeringwheel")
@@ -803,6 +743,7 @@ public struct NavigationDriveView: View {
                         Text(env.language == .arabic ? "وضع محاكاة القيادة (اختبار فقط — ليس GPS حقيقي)" : "SIMULATED DRIVE · NOT REAL GPS")
                             .font(.system(size: 11, weight: .black, design: .monospaced))
                             .foregroundStyle(.black)
+                        if env.location.isSimulatingDrive {
                         Button {
                             env.location.stopSimulatedDrive()
                         } label: {
@@ -814,6 +755,7 @@ public struct NavigationDriveView: View {
                                 .background(Capsule().fill(Color.black))
                         }
                         .buttonStyle(.plain)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)

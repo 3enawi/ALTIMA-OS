@@ -16,6 +16,7 @@ public struct ParkedCinemaView: View {
             parkedSafetyGate(palette: palette, l10n: l10n)
         } else {
             VStack(spacing: 12) {
+                if !env.inAppBrowser.isExpandedFullScreen || env.preferredCinemaTab != 0 {
                 HStack(spacing: 8) {
                     tabPill(env.language == .arabic ? "YouTube داخلي" : "In-App YouTube", index: 0, icon: "play.rectangle.fill", palette: palette)
                     tabPill(l10n.appsAndPlatforms, index: 1, icon: "square.grid.2x2.fill", palette: palette)
@@ -34,6 +35,8 @@ public struct ParkedCinemaView: View {
                     }
                 }
 
+                }
+
                 switch env.preferredCinemaTab {
                 case 0: inAppYouTubeAndQueueTab(palette: palette)
                 case 1: appsTab(palette: palette)
@@ -41,7 +44,7 @@ public struct ParkedCinemaView: View {
                 default: splitTab(palette: palette)
                 }
             }
-            .padding(16)
+            .padding(env.inAppBrowser.isExpandedFullScreen && env.preferredCinemaTab == 0 ? 0 : 16)
             .fileImporter(
                 isPresented: $showingImporter,
                 allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie, .audio, .plainText],
@@ -84,6 +87,7 @@ public struct ParkedCinemaView: View {
                     .background(RoundedRectangle(cornerRadius: 16).fill(palette.accent))
             }
             .buttonStyle(.plain)
+            .disabled(env.cinemaMotionDetected)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
@@ -348,52 +352,19 @@ public struct ParkedCinemaView: View {
     }
 
     private func inAppYouTubeAndQueueTab(palette: AltimaPalette) -> some View {
-        HStack(spacing: 12) {
-            InAppTheaterWebView(browser: env.inAppBrowser)
-
-            if !env.inAppBrowser.isExpandedFullScreen {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(env.language == .arabic ? "قائمة الانتظار" : "Watch Queue")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(palette.primaryText)
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            if env.library.watchQueue.isEmpty {
-                                Text(env.language == .arabic
-                                     ? "أرسل روابط يوتيوب أو ويب من تطبيق ALTIMA Link على الآيفون وستظهر هنا."
-                                     : "Cast YouTube or web links from ALTIMA Link on iPhone to play here.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(palette.secondaryText)
-                            }
-                            ForEach(env.library.watchQueue) { q in
-                                Button {
-                                    env.inAppBrowser.load(urlString: q.urlString)
-                                } label: {
-                                    OEMCard(palette: palette, padding: 10, cornerRadius: 10) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(q.title)
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundStyle(palette.primaryText)
-                                                .lineLimit(1)
-                                            Text(q.platform)
-                                                .font(.system(size: 10, weight: .bold))
-                                                .foregroundStyle(palette.accent)
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+        VStack(spacing: 4) {
+            if !env.inAppBrowser.isExpandedFullScreen && !env.library.watchQueue.isEmpty {
+                Menu {
+                    ForEach(env.library.watchQueue) { item in
+                        Button(item.title) { env.playCinemaLink(item) }
                     }
-                    if !env.library.watchQueue.isEmpty {
-                        Button("Clear Queue") { env.library.watchQueue.removeAll() }
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.orange)
-                    }
+                } label: {
+                    Label(env.language == .arabic ? "قائمة الانتظار" : "Watch Queue", systemImage: "list.bullet")
+                        .frame(minHeight: 44)
                 }
-                .frame(width: 210)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            InAppTheaterWebView(browser: env.inAppBrowser)
         }
     }
 

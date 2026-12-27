@@ -136,7 +136,16 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
         )
     }
 
+    public func expireStalePhoneFix(now: Date = Date()) {
+        guard !isSimulatingDrive, source == .iphoneBridge || source == .simulatedDrive,
+              let lastIPhoneFixDate, now.timeIntervalSince(lastIPhoneFixDate) > 5 else { return }
+        source = .unavailable
+        currentSpeedKMH = 0
+    }
+
     public func ingestPhoneTelemetry(_ payload: TelemetryPayload) {
+        guard payload.speedMPS.isFinite, payload.horizontalAccuracy >= 0,
+              CLLocationCoordinate2DIsValid(CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)) else { return }
         if isSimulatingDrive {
             simTimer?.invalidate()
             simTimer = nil
@@ -144,7 +153,7 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
             logger.info("Simulation", "Stopped local TEST DRIVE simulation because companion telemetry arrived.")
         }
         lastIPhoneFixDate = Date()
-        source = .iphoneBridge
+        source = payload.isSimulated == true ? .simulatedDrive : .iphoneBridge
         let coord = CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)
         let speedKMH = max(0, payload.speedMPS * 3.6)
         let activeHeading = payload.courseDegrees >= 0 ? payload.courseDegrees : headingDegrees
@@ -170,8 +179,7 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
         let normalized = degrees.truncatingRemainder(dividingBy: 360)
         let cleanHeading = normalized < 0 ? normalized + 360 : normalized
         headingDegrees = cleanHeading
-        lastIPhoneFixDate = Date()
-        if let coord = currentCoordinate {
+        if source == .iphoneBridge || source == .simulatedDrive, let coord = currentCoordinate {
             livePoseSubject.send(
                 LiveVehiclePose(
                     latitude: coord.latitude,

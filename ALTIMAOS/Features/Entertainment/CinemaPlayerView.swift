@@ -361,7 +361,9 @@ public struct CinemaPlayerView: View {
         detachPlayer()
         autoNextCountdown = nil
         currentItem = next
+        let previousVolume = player.volume
         player = AVPlayer(url: next.url)
+        player.volume = previousVolume
         currentTime = 0
         cues = []
         attachPlayer()
@@ -383,7 +385,12 @@ public struct CinemaPlayerView: View {
         env.onCinemaRemoteCommand = { cmd in
             switch cmd.kind {
             case .playPause: togglePlayPause()
-            case .seekDelta: seek(by: cmd.numericValue ?? 10)
+            case .seekDelta:
+                if let delta = cmd.numericValue, delta.isFinite { seek(by: delta) }
+            case .volumeDelta:
+                if let delta = cmd.numericValue, delta.isFinite {
+                    player.volume = Float(min(max(Double(player.volume) + delta, 0), 1))
+                }
             case .nextEpisode:
                 if let next = env.library.nextEpisode(after: currentItem) { loadEpisode(next) }
             case .previousEpisode:

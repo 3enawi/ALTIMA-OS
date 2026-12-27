@@ -153,6 +153,7 @@ public struct HelloPayload: Codable, Equatable {
 }
 
 public struct TelemetryPayload: Codable, Equatable {
+    public let isSimulated: Bool?
     public let latitude: Double
     public let longitude: Double
     public let speedMPS: Double
@@ -168,8 +169,10 @@ public struct TelemetryPayload: Codable, Equatable {
         courseDegrees: Double,
         altitudeMeters: Double,
         horizontalAccuracy: Double,
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        isSimulated: Bool? = nil
     ) {
+        self.isSimulated = isSimulated
         self.latitude = latitude
         self.longitude = longitude
         self.speedMPS = speedMPS
@@ -219,6 +222,9 @@ public struct CastURLPayload: Codable, Equatable {
 public enum CinemaRemoteCommandKind: String, Codable, Equatable {
     case playPause
     case seekDelta
+    case requestLibrary
+    case playLibraryItem
+    case openZyryn
     case nextEpisode
     case previousEpisode
     case toggleSubtitles
@@ -243,6 +249,11 @@ public struct CinemaRemoteCommand: Codable, Equatable {
     }
 }
 
+public struct RemoteMediaItem: Codable, Equatable, Identifiable {
+    public let id: String
+    public let title: String
+}
+
 public struct PlaybackStatusPayload: Codable, Equatable {
     public let title: String
     public let subtitle: String
@@ -254,6 +265,7 @@ public struct PlaybackStatusPayload: Codable, Equatable {
     public let dimLevel: Double
     public let touchLocked: Bool
     public let activeSection: String
+    public let library: [RemoteMediaItem]?
 
     public init(
         title: String,
@@ -265,7 +277,8 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         subtitleOffset: Double,
         dimLevel: Double,
         touchLocked: Bool,
-        activeSection: String
+        activeSection: String,
+        library: [RemoteMediaItem]? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -277,6 +290,7 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         self.dimLevel = dimLevel
         self.touchLocked = touchLocked
         self.activeSection = activeSection
+        self.library = library
     }
 }
 

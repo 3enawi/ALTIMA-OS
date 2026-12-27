@@ -122,7 +122,8 @@ public struct DriveRouteSimulator: Sendable {
             courseDegrees: safeHeading,
             altitudeMeters: 6.0,
             horizontalAccuracy: 5.0,
-            timestamp: Date()
+            timestamp: Date(),
+            isSimulated: true
         )
     }
 

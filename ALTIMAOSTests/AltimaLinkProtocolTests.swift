@@ -34,7 +34,20 @@ final class AltimaLinkProtocolTests: XCTestCase {
         XCTAssertEqual(decoded.count, 4)
         XCTAssertEqual(decoded[0], msg1)
         XCTAssertEqual(decoded[1], msg2)
+        XCTAssertEqual(decoded[2], msg3)
         XCTAssertEqual(decoded[3], msg4)
+    }
+
+    func testSimulatedFixCarriesSourceAcrossLink() throws {
+        var simulator = DriveRouteSimulator()
+        let fix = simulator.advance(by: 0.2)
+        var buffer = AltimaLinkFrameBuffer()
+        buffer.append(try AltimaLinkFraming.encode(.telemetry(fix)))
+        let decoded = try buffer.drainMessages()
+        guard case let .telemetry(received)? = decoded.first else {
+            return XCTFail("Expected companion telemetry")
+        }
+        XCTAssertEqual(received.isSimulated, true)
     }
 
     func testOversizedFrameThrows() {

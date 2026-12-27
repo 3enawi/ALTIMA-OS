@@ -18,9 +18,19 @@ public struct LocalMediaItem: Identifiable, Equatable, Codable {
     public let fileSizeBytes: Int64
     public var subtitleFilename: String?
     public var resumePositionSeconds: Double
+    public var streamURL: URL?
+
+    public static func stream(url: URL, title: String) -> LocalMediaItem? {
+        guard url.scheme?.lowercased() == "https", url.host != nil,
+              ["m3u8", "mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) else { return nil }
+        return LocalMediaItem(id: UUID().uuidString, filename: "", displayTitle: title,
+                              seriesName: "", isSeries: false, season: nil, episode: nil,
+                              kind: .video, fileSizeBytes: 0, subtitleFilename: nil,
+                              resumePositionSeconds: 0, streamURL: url)
+    }
 
     public var url: URL {
-        CinemaLibraryStore.libraryDirectory.appendingPathComponent(filename)
+        streamURL ?? CinemaLibraryStore.libraryDirectory.appendingPathComponent(filename)
     }
 
     public var subtitleURL: URL? {

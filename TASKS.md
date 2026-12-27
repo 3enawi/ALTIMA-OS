@@ -1,5 +1,12 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Cockpit redesign verification
+
+- [x] Implement the map/audio layout, parked cinema controls and iPhone remote changes.
+- [ ] Build both targets on macOS and test on the physical iPad and iPhone.
+- [ ] Verify remote playback, AUX gain, parked gating and stale GPS recovery on the deployed pair.
+- [ ] Confirm whether Zyryn supports public episode links or a shared media server in the installed configuration.
+
 ## Phase 0 — Research & Feasibility
 - [x] Verify CarPlay / iAP2 / MFi / BAA protocol constraints
 - [x] Inspect public repositories (`carcast-public`, `tds-car-kit`, `LIVI`, `catplay`, `showcase`, `playport`, `HomePlay`)

@@ -123,7 +123,16 @@ public struct InAppTheaterWebView: View {
         let palette = env.palette
 
         VStack(spacing: 8) {
-            // Compact Automotive Browser Bar
+            if browser.isExpandedFullScreen {
+                Button {
+                    browser.isExpandedFullScreen = false
+                } label: {
+                    Label(env.language == .arabic ? "تصغير" : "Exit full screen", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .frame(minHeight: 44)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 12)
+            } else {
             HStack(spacing: 8) {
                 navIcon("chevron.backward", enabled: browser.canGoBack, palette: palette) { browser.goBack() }
                 navIcon("chevron.forward", enabled: browser.canGoForward, palette: palette) { browser.goForward() }
@@ -167,6 +176,8 @@ public struct InAppTheaterWebView: View {
                         env.openExternalURL(primary: browser.currentURLString, fallback: "https://m.youtube.com")
                     }
                 }
+            }
+
             }
 
             ZStack(alignment: .top) {

@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Cockpit redesign (unreleased)
+
+The built-in map uses MapKit. ALTIMA Link can open a selected result in Google Maps on iPhone. Cinema plays supported direct HTTPS MP4, M4V, MOV and HLS links internally and launches Zyryn as a separate app. A recent detected movement ends the in-app parked session. Test both targets on physical hardware before publishing.
+
 Allowed tags: `NOT_STARTED`, `RESEARCHING`, `IMPLEMENTING`, `COMPILED`, `UNIT_TESTED`, `SIMULATOR_TESTED`, `DEVICE_TEST_REQUIRED`, `DEVICE_VERIFIED`, `EXPERIMENTAL`, `BLOCKED`, `UNSUPPORTED`.
 
 | Feature / Module | Status | Primary Files | Tests | Evidence / Notes | Next Action |

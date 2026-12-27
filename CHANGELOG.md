@@ -1,5 +1,11 @@
 # CHANGELOG.md
 
+## Unreleased cockpit redesign
+
+- Added a map and audio layout with a full-map toggle, simplified status and shortcuts, and a top-down sedan marker.
+- Added remote volume, local video selection, Zyryn launch and direct HTTPS video playback. Cinema queue uses a menu and full screen hides system controls specific to ALTIMA.
+- Marked simulated companion fixes and cleared expired companion speed. Added an external Google Maps directions link on iPhone.
+
 ## [0.1.0] - 2026-12-25
 ### Changed
 - Pinned **Zyryn** permanently as #1 Cinema app across Home Dashboard and Parked Cinema with direct `zyryn://` launch, automatic App Store fallback (`id6789322932`), and Apple Shortcuts preset in Settings.
