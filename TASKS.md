@@ -1,5 +1,11 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Touchpad follow-up
+
+- [x] Connect touchpad gestures and video settings to the ALTIMA playback engine.
+- [ ] Verify iPhone gesture priority and video settings with both native builds connected.
+- [ ] Confirm whether Zyryn provides authorized library and playback integration for third-party apps.
+
 ## Integrated redesign follow-up
 
 - [x] Implement coordinated iPad and iPhone flows and the native remote features.

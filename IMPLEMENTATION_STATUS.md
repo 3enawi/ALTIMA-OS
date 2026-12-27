@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## iPhone touchpad
+
+The Remote tab controls active ALTIMA playback. Video fit and speed require updated builds on both devices. Zyryn remains an external launch. Its App Store listing describes account export and Sign in with Apple, and does not document third-party library, account or playback APIs.
+
 ## Integrated cockpit
 
 See [the redesign overview](COCKPIT_REDESIGN.md) for screen and file mappings, platform behavior, and device acceptance steps.

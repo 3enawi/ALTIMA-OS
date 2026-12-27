@@ -360,6 +360,8 @@ public final class AppEnvironment: ObservableObject {
         subtitleOffset: Double? = nil,
         touchLocked: Bool? = nil,
         playerVolume: Double? = nil,
+        videoRate: Double? = nil,
+        videoFillsScreen: Bool? = nil,
         includeLibrary: Bool = false
     ) {
         let lastVideo = activeVideoItem == nil ? nil : cinemaStatus
@@ -375,6 +377,8 @@ public final class AppEnvironment: ObservableObject {
             touchLocked: touchLocked ?? lastVideo?.touchLocked ?? false,
             activeSection: activeSection.rawValue,
             volume: playerVolume ?? lastVideo?.volume ?? (activeVideoItem == nil ? audio.playbackVolume : nil),
+            videoRate: videoRate ?? lastVideo?.videoRate,
+            videoFillsScreen: videoFillsScreen ?? lastVideo?.videoFillsScreen,
             library: includeLibrary ? library.items.filter { parkedConfirmed && !cinemaMotionDetected && $0.kind == .video }.prefix(100).map {
                 RemoteMediaItem(id: $0.id, title: $0.displayTitle)
             } : nil

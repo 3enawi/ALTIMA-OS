@@ -267,7 +267,47 @@ public struct LinkHomeView: View {
                     remoteCircle("forward.end.fill") { sendCmd(.nextEpisode) }
                 }
 
-                if let volume = client.lastStatus?.volume {
+                RemoteTouchpad(
+                    enabled: client.connectedHostName != nil && (client.lastStatus?.duration ?? 0) > 0,
+                    canFillVideo: client.lastStatus?.videoFillsScreen != nil,
+                    isPlaying: client.lastStatus?.isPlaying == true,
+                    onTogglePlayback: { sendCmd(.playPause) },
+                    onSeek: { sendCmd(.seekDelta, num: $0) },
+                    onVolume: { sendCmd(.volumeDelta, num: $0) },
+                    onToggleFill: { sendCmd(.toggleVideoFill) }
+                )
+
+                if let status = client.lastStatus, let rate = status.videoRate {
+                    HStack(spacing: 12) {
+                        Menu {
+                            ForEach([0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
+                                Button {
+                                    sendCmd(.setVideoRate, num: speed)
+                                } label: {
+                                    if rate == speed {
+                                        Label(speed.formatted() + "×", systemImage: "checkmark")
+                                    } else {
+                                        Text(speed.formatted() + "×")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(rate.formatted() + "×", systemImage: "speedometer")
+                                .frame(minHeight: 44)
+                        }
+                        Spacer()
+                        Button {
+                            sendCmd(.toggleVideoFill)
+                        } label: {
+                            Label(status.videoFillsScreen == true ? "Fit video" : "Fill screen",
+                                  systemImage: status.videoFillsScreen == true ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .frame(minHeight: 44)
+                        }
+                    }
+                    .disabled(client.connectedHostName == nil)
+                }
+
+                if let volume = client.lastStatus?.volume, volume.isFinite {
                     Label("Volume \(Int(min(max(volume, 0), 1) * 100))%", systemImage: "speaker.wave.2")
                         .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -300,7 +340,7 @@ public struct LinkHomeView: View {
                     }
                 }
 
-                Text("Confirm Parked Mode on the iPad before opening a video or Zyryn.")
+                Text("Touchpad controls the ALTIMA player. Zyryn opens separately on the iPad after you confirm Parked Mode.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)

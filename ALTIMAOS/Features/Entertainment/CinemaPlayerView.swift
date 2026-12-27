@@ -419,6 +419,13 @@ public struct CinemaPlayerView: View {
                 if let next = env.library.nextEpisode(after: currentItem) { loadEpisode(next) }
             case .previousEpisode:
                 if let prev = env.library.previousEpisode(before: currentItem) { loadEpisode(prev) }
+            case .toggleVideoFill:
+                smartFill.toggle()
+            case .setVideoRate:
+                if let rate = cmd.numericValue, [0.75, 1, 1.25, 1.5, 2].contains(rate) {
+                    playbackRate = Float(rate)
+                    if isPlaying { player.rate = playbackRate }
+                }
             case .toggleSubtitles: subtitleEnabled.toggle()
             case .subtitleOffsetDelta: subtitleOffset += (cmd.numericValue ?? 0.5)
             case .toggleTouchLock: touchLocked.toggle()
@@ -438,7 +445,9 @@ public struct CinemaPlayerView: View {
             subtitleEnabled: subtitleEnabled,
             subtitleOffset: subtitleOffset,
             touchLocked: touchLocked,
-            playerVolume: Double(player.volume)
+            playerVolume: Double(player.volume),
+            videoRate: Double(playbackRate),
+            videoFillsScreen: smartFill
         )
     }
 

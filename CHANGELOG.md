@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Pro remote touchpad
+
+- Added iPhone gestures for play, pause, relative seeking, volume and video fit or fill. Added synchronized video speed controls.
+
 ## No-billing navigation and parking
 
 - Removed the large vehicle image from the headers. Added save-and-send parking with walking directions and requested native Google navigation on iPhone via keyless Maps URLs.
