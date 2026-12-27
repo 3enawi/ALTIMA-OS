@@ -48,6 +48,16 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
     private let locationManager = CLLocationManager()
     private let motionManager = CMMotionManager()
     private var lastIPhoneFixDate: Date?
+    private var lastPhoneFixTimestamp: Date?
+
+    public func parkingCoordinate(now: Date = Date()) -> CLLocationCoordinate2D? {
+        guard source == .iphoneBridge, currentSpeedKMH < 3,
+              accuracyMeters.isFinite, (0...40).contains(accuracyMeters),
+              let received = lastIPhoneFixDate, (0...5).contains(now.timeIntervalSince(received)),
+              let timestamp = lastPhoneFixTimestamp, (-5...12).contains(now.timeIntervalSince(timestamp)),
+              let coordinate = currentCoordinate, CLLocationCoordinate2DIsValid(coordinate) else { return nil }
+        return coordinate
+    }
     private var lastTripCoordinate: CLLocation?
     private var simTimer: Timer?
     private var driveSimulator = DriveRouteSimulator()
@@ -155,6 +165,7 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
             logger.info("Simulation", "Stopped local TEST DRIVE simulation because companion telemetry arrived.")
         }
         lastIPhoneFixDate = Date()
+        lastPhoneFixTimestamp = payload.timestamp
         source = payload.isSimulated == true ? .simulatedDrive : .iphoneBridge
         let coord = CLLocationCoordinate2D(latitude: payload.latitude, longitude: payload.longitude)
         let speedKMH = max(0, payload.speedMPS * 3.6)

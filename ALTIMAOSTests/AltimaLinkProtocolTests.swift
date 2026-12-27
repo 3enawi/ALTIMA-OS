@@ -60,6 +60,16 @@ final class AltimaLinkProtocolTests: XCTestCase {
         XCTAssertNil(DestinationPayload(name: "", address: "", latitude: 120, longitude: 0).googleDirectionsURL)
     }
 
+    func testParkingDirectionsRequestWalkingNavigationWithoutGoogleKey() throws {
+        let spot = DestinationPayload(name: "Parking", address: "", latitude: 25.33, longitude: 55.38,
+                                      source: DestinationPayload.parkingSource)
+        let url = try XCTUnwrap(spot.googleDirectionsURL(startNavigation: true, walking: true))
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(query.first { $0.name == "travelmode" }?.value, "walking")
+        XCTAssertEqual(query.first { $0.name == "dir_action" }?.value, "navigate")
+        XCTAssertNil(query.first { $0.name == "origin" })
+    }
+
     func testRemoteAbsoluteSeekRoundTrip() throws {
         let message = AltimaLinkMessage.remoteCommand(CinemaRemoteCommand(kind: .seekAbsolute, numericValue: 125))
         var buffer = AltimaLinkFrameBuffer()

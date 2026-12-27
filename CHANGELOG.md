@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## No-billing navigation and parking
+
+- Removed the large vehicle image from the headers. Added save-and-send parking with walking directions and requested native Google navigation on iPhone via keyless Maps URLs.
+
 ## Integrated cockpit redesign
 
 - Rebuilt the drive, audio, cinema, companion, connection, settings and trip flows. Added shared Altima artwork, live iPhone remote seeking and gain, local media resume and bidirectional destinations with a Google Maps handoff.

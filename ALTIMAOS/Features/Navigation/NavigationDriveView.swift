@@ -599,7 +599,7 @@ public struct NavigationDriveView: View {
                                 Button {
                                     env.linkServer.send(.destination(payload))
                                 } label: {
-                                    Label(env.translated("إرسال إلى الآيفون", "Send to iPhone"), systemImage: "iphone.and.arrow.forward")
+                                    Label(env.translated("أرسل للآيفون وافتح Google Maps", "Send to iPhone for Google Maps"), systemImage: "iphone.and.arrow.forward")
                                 }
                                 .disabled(env.linkServer.connectedPeerName == nil)
                                 if let url = payload.googleDirectionsURL {

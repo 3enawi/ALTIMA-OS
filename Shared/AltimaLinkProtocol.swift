@@ -184,15 +184,26 @@ public struct TelemetryPayload: Codable, Equatable {
 }
 
 public struct DestinationPayload: Codable, Equatable {
+    public static let parkingSource = "ALTIMA Parking"
+
+    public var isValidCoordinate: Bool {
+        latitude.isFinite && longitude.isFinite &&
+            (-90...90).contains(latitude) && (-180...180).contains(longitude)
+    }
+
     public var googleDirectionsURL: URL? {
-        guard latitude.isFinite, longitude.isFinite,
-              (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        googleDirectionsURL(startNavigation: false)
+    }
+
+    public func googleDirectionsURL(startNavigation: Bool, walking: Bool = false) -> URL? {
+        guard isValidCoordinate else { return nil }
         var components = URLComponents(string: "https://www.google.com/maps/dir/")
         components?.queryItems = [
             URLQueryItem(name: "api", value: "1"),
             URLQueryItem(name: "destination", value: "\(latitude),\(longitude)"),
-            URLQueryItem(name: "travelmode", value: "driving")
+            URLQueryItem(name: "travelmode", value: walking ? "walking" : "driving")
         ]
+        if startNavigation { components?.queryItems?.append(URLQueryItem(name: "dir_action", value: "navigate")) }
         return components?.url
     }
 

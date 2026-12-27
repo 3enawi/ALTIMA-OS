@@ -19,6 +19,13 @@ public final class AltimaLinkClient: ObservableObject {
     @Published public private(set) var connectedHostName: String?
     @Published public private(set) var activeTransportLabel: String = "Searching..."
     @Published public private(set) var incomingDestination: DestinationPayload?
+    @Published public private(set) var parkingSpot: DestinationPayload? =
+        UserDefaults.standard.data(forKey: "altima.link.parking").flatMap { try? JSONDecoder().decode(DestinationPayload.self, from: $0) }
+
+    public func clearParkingSpot() {
+        parkingSpot = nil
+        UserDefaults.standard.removeObject(forKey: "altima.link.parking")
+    }
     @Published public private(set) var remoteLibrary: [RemoteMediaItem] = []
     @Published public private(set) var lastStatus: PlaybackStatusPayload?
     @Published public private(set) var logs: [String] = []
@@ -309,7 +316,14 @@ public final class AltimaLinkClient: ObservableObject {
             connectedHostName = payload.deviceName
             appendLog("Paired with \(payload.deviceName)")
         case let .destination(destination):
-            incomingDestination = destination
+            guard destination.isValidCoordinate else { return }
+            if destination.source == DestinationPayload.parkingSource,
+               let encoded = try? JSONEncoder().encode(destination) {
+                parkingSpot = destination
+                UserDefaults.standard.set(encoded, forKey: "altima.link.parking")
+            } else {
+                incomingDestination = destination
+            }
         case let .playbackStatus(status):
             lastStatus = status
             if let library = status.library { remoteLibrary = library }

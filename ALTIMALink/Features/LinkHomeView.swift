@@ -87,6 +87,18 @@ public struct LinkHomeView: View {
                             action("Send destination", icon: "mappin") { tab = 2 }
                         }
                     }
+                    if let spot = client.parkingSpot,
+                       let url = spot.googleDirectionsURL(startNavigation: true, walking: true) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Saved parking spot", systemImage: "parkingsign.circle.fill").font(.headline)
+                            Link("Walk to car in Google Maps", destination: url).frame(minHeight: 44)
+                            Button("Remove saved spot", role: .destructive) { client.clearParkingSpot() }
+                                .font(.footnote)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(card, in: RoundedRectangle(cornerRadius: 16))
+                    }
                     advancedOptions
                 }
                 .padding(20)
@@ -101,16 +113,6 @@ public struct LinkHomeView: View {
     private var connectionHeader: some View {
         let connected = client.connectedHostName != nil
         return VStack(alignment: .leading, spacing: 12) {
-            Image("Altima2013")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity)
-                .frame(height: 164)
-                .background(alignment: .center) {
-                    RadialGradient(colors: [Color.white.opacity(0.09), Color.clear],
-                                   center: .center, startRadius: 10, endRadius: 170)
-                }
-                .accessibilityHidden(true)
             Text("Nissan Altima").font(.system(.largeTitle, design: .default, weight: .semibold))
             if let name = client.connectedHostName {
                 Label(name, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -315,7 +317,7 @@ public struct LinkHomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if let destination = client.incomingDestination, let url = destination.googleDirectionsURL {
+                    if let destination = client.incomingDestination, let url = destination.googleDirectionsURL(startNavigation: true) {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Destination from iPad").font(.caption).foregroundStyle(.secondary)
                             Text(destination.name).font(.title3.weight(.semibold))

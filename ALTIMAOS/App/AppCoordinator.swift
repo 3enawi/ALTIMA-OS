@@ -10,12 +10,6 @@ public struct AppCoordinatorView: View {
     private var driveAudioPanel: some View {
         let arabic = env.language == .arabic
         return VStack(alignment: .leading, spacing: 16) {
-            Image("Altima2013")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: .infinity)
-                .frame(height: 122)
-                .accessibilityHidden(true)
             Text(arabic ? "الصوت" : "Audio")
                 .font(.title2.weight(.semibold))
             Text(env.audio.currentAudioDuration > 0 ? env.audio.currentAudioTitle : (arabic ? "اختر مقطعاً من المكتبة" : "Choose a track from your library"))
@@ -46,8 +40,9 @@ public struct AppCoordinatorView: View {
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             }
             .buttonStyle(.plain)
+            ParkingSpotControls()
         }
-        .padding(24)
+        .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(env.palette.surface)
         .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)

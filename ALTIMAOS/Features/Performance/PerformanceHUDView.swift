@@ -77,6 +77,7 @@ public struct PerformanceHUDView: View {
                     HStack { tripActions }
                     VStack(alignment: .leading) { tripActions }
                 }
+                ParkingSpotControls()
             }
         }
     }

@@ -37,6 +37,24 @@ public final class AppEnvironment: ObservableObject {
         didSet { if oldValue?.id != activeVideoItem?.id { cinemaStatus = nil } }
     }
     @Published public var selectedDestination: FavoriteDestination?
+    @Published public private(set) var parkingSpot: DestinationPayload? =
+        UserDefaults.standard.data(forKey: "altima.parking.spot").flatMap { try? JSONDecoder().decode(DestinationPayload.self, from: $0) }
+
+    @discardableResult
+    public func saveParkingSpot() -> Bool {
+        guard let coordinate = location.parkingCoordinate() else { return false }
+        let spot = DestinationPayload(name: "Parking", address: "", latitude: coordinate.latitude,
+                                      longitude: coordinate.longitude, source: DestinationPayload.parkingSource)
+        guard let encoded = try? JSONEncoder().encode(spot) else { return false }
+        parkingSpot = spot
+        UserDefaults.standard.set(encoded, forKey: "altima.parking.spot")
+        return true
+    }
+
+    public func clearParkingSpot() {
+        parkingSpot = nil
+        UserDefaults.standard.removeObject(forKey: "altima.parking.spot")
+    }
     @Published public var showFullScreenHUD: Bool = false
     @Published public var activeSection: AppSection = .home
     @Published public var preferredCinemaTab: Int = 2
@@ -392,6 +410,7 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func resetAllData() {
+        clearParkingSpot()
         library.resetAllLocalData()
         dimLevel = 0
         appearanceMode = .night
