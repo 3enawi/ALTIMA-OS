@@ -1,4 +1,6 @@
 import SwiftUI
+import SafariServices
+import UniformTypeIdentifiers
 
 struct CinemaAddonsView: View {
     @EnvironmentObject private var env: AppEnvironment
@@ -8,6 +10,8 @@ struct CinemaAddonsView: View {
     @State private var selectedCatalog: CatalogSelection?
     @State private var pendingPlayback: LocalMediaItem?
     @State private var failedRemoval = false
+    @State private var importing = false
+    @State private var importStatus: String?
 
     struct Editor: Identifiable {
         let id: UUID
@@ -25,8 +29,8 @@ struct CinemaAddonsView: View {
             Section {
                 Toggle(env.translated("وضع النت الضعيف", "Low-bandwidth mode"), isOn: $lowBandwidth)
                 Text(env.translated(
-                    "يقدّم ٣٦٠p و٤٨٠p ويطلب من البث المتكيف نحو ١٫٥ ميغابت/ث. البث بجودة ثابتة يحتاج سرعة المصدر.",
-                    "Prioritizes 360p and 480p and requests about 1.5 Mbps for adaptive streams. Fixed-quality streams retain their source bitrate."
+                    "يعرض المصادر الأخف أولاً ويطلب من البث المتكيف داخل ALTIMA نحو ١٫٥ ميغابت/ث.",
+                    "Shows lighter sources first and requests about 1.5 Mbps for adaptive streams in ALTIMA."
                 ))
                 .font(.footnote).foregroundStyle(.secondary)
             }
@@ -38,6 +42,11 @@ struct CinemaAddonsView: View {
                     Label(env.translated("أضف رابط Manifest", "Add manifest URL"), systemImage: "plus")
                 }
 
+                Button { importing = true } label: {
+                    Label(env.translated("استورد قائمة روابط", "Import URL list"), systemImage: "square.and.arrow.down")
+                }
+                if let importStatus { Text(importStatus).font(.footnote).foregroundStyle(.secondary) }
+
                 ForEach(store.addons) { addon in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -48,6 +57,9 @@ struct CinemaAddonsView: View {
                             }
                             Spacer()
                             Menu {
+                                Button(env.translated("تحديث ملف التعريف", "Refresh manifest"), systemImage: "arrow.clockwise") {
+                                    Task { await refreshManifests([addon]) }
+                                }
                                 Button(env.translated("تعديل الرابط", "Edit URL"), systemImage: "pencil") {
                                     editor = Editor(id: addon.id, url: addon.manifestURL.absoluteString)
                                 }
@@ -74,6 +86,23 @@ struct CinemaAddonsView: View {
                 }
             }
         }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
+            guard case let .success(url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 128_000,
+                  let data = try? String(contentsOf: url, encoding: .utf8),
+                  let added = store.addManifestURLs(AddonAPI.manifestList(data)) else {
+                importStatus = env.translated("تعذّر استيراد الملف.", "Could not import the file.")
+                return
+            }
+            guard !added.isEmpty else {
+                importStatus = env.translated("ما في روابط HTTPS جديدة في الملف.", "The file has no new HTTPS manifest links.")
+                return
+            }
+            importStatus = env.translated("انحفظت الروابط. جاري التحقق…", "Links saved. Checking manifests…")
+            Task { await refreshManifests(added) }
+        }
         .sheet(item: $editor) { editor in
             AddonEditorSheet(id: editor.id, input: editor.url, store: store)
         }
@@ -89,6 +118,25 @@ struct CinemaAddonsView: View {
             Button(env.translated("حسناً", "OK"), role: .cancel) {}
         }
     }
+
+    @MainActor private func refreshManifests(_ records: [CinemaAddon]) async {
+        let confirmed = await withTaskGroup(of: (CinemaAddon, AddonManifest?).self, returning: Int.self) { group in
+            for record in records {
+                group.addTask { (record, try? await AddonAPI.manifest(at: record.manifestURL)) }
+            }
+            var count = 0
+            for await (record, manifest) in group {
+                if let manifest {
+                    store.applyManifest(manifest, to: record)
+                    count += 1
+                }
+            }
+            return count
+        }
+        importStatus = env.translated("ملفات التعريف المتاحة \(confirmed) من \(records.count) · الروابط محفوظة",
+                                      "Manifests reachable \(confirmed) of \(records.count) · Links saved")
+    }
+
 }
 
 private struct AddonEditorSheet: View {
@@ -273,6 +321,10 @@ struct AddonSourcesView: View {
     @State private var loading = true
     @State private var failures = 0
     @State private var retry = 0
+    @State private var safariSource: URL?
+    @State private var showSafari = false
+
+    @Environment(\.openURL) private var openURL
 
     init(title: String, mediaType: String, videoID: String, store: CinemaAddonStore,
          preferredAddon: UUID? = nil, onPlay: @escaping (LocalMediaItem) -> Void) {
@@ -286,7 +338,7 @@ struct AddonSourcesView: View {
 
     private var orderedRows: [ResultRow] {
         guard lowBandwidth else { return rows }
-        return rows.sorted { priority($0.stream) < priority($1.stream) }
+        return rows.sorted { ($0.stream.lowBandwidthRank ?? 100) < ($1.stream.lowBandwidthRank ?? 100) }
     }
 
     var body: some View {
@@ -305,17 +357,49 @@ struct AddonSourcesView: View {
                 }
             }
 
+            if lowBandwidth && !loading && !rows.isEmpty {
+                if let lightest = orderedRows.first(where: { $0.stream.lowBandwidthRank != nil }) {
+                    Button {
+                        playOriginal(lightest)
+                    } label: {
+                        Label(env.translated("شغّل المصدر الأخف", "Play lightest source"), systemImage: "cellularbars")
+                    }
+                } else {
+                    Text(env.translated("ما في مصدر خفيف مؤكد. تقدر تختار مصدراً يدوياً.", "No identified light source. You can choose a source manually."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             ForEach(orderedRows) { row in
                 sourceRow(row)
             }
         }
         .navigationTitle(title)
         .task(id: retry) { await fetchSources() }
+        .sheet(isPresented: $showSafari, onDismiss: { safariSource = nil }) {
+            if let safariSource { AddonSafariPlayer(url: safariSource) }
+        }
+        .onChange(of: env.cinemaMotionDetected) { _, moving in
+            if moving { showSafari = false }
+        }
     }
 
-    private func priority(_ stream: AddonStream) -> Int {
-        guard let resolution = stream.resolution else { return 1 }
-        return resolution <= 480 ? 0 : resolution < 1080 ? 2 : 3
+    private func playOriginal(_ row: ResultRow) {
+        guard env.parkedConfirmed, !env.cinemaMotionDetected,
+              let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) else { return }
+        if url.scheme?.lowercased() == "http" {
+            safariSource = url
+            showSafari = true
+            return
+        }
+        let embeddedSubtitle = row.stream.subtitles?.first(where: {
+            ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.secureURL != nil
+        })?.secureURL
+        if let item = LocalMediaItem.addonStream(url: url, title: title,
+                                                subtitle: subtitle?.secureURL ?? embeddedSubtitle,
+                                                lowBandwidth: lowBandwidth) {
+            onPlay(item)
+        }
     }
 
     private func sourceRow(_ row: ResultRow) -> some View {
@@ -326,25 +410,20 @@ struct AddonSourcesView: View {
                 Text(env.translated("هذا المصدر يحتاج ترويسات تشغيل خاصة.", "This source requires custom playback headers."))
                     .font(.caption)
             } else if let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) {
-                let isPlain = url.scheme?.lowercased() == "http"
-                if let secureURL = isPlain ? AddonAPI.upgradedURL(url) : url {
-                    Button(isPlain ? env.translated("جرّب النسخة HTTPS", "Try HTTPS version")
-                           : env.translated("تشغيل على الآيباد", "Play on iPad")) {
-                        let embeddedSubtitle = row.stream.subtitles?.first(where: {
-                            ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.secureURL != nil
-                        })?.secureURL
-                        if let item = LocalMediaItem.addonStream(
-                            url: secureURL, title: title, subtitle: subtitle?.secureURL ?? embeddedSubtitle,
-                            lowBandwidth: lowBandwidth
-                        ) {
-                            onPlay(item)
+                Button(url.scheme?.lowercased() == "http"
+                       ? env.translated("افتح في عارض Safari", "Open in Safari viewer")
+                       : env.translated("تشغيل على الآيباد", "Play on iPad")) {
+                    playOriginal(row)
+                }
+                if let vlc = AddonAPI.vlcURL(for: url) {
+                    Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {
+                        guard env.parkedConfirmed, !env.cinemaMotionDetected else { return }
+                        openURL(vlc) { accepted in
+                            if !accepted {
+                                safariSource = url
+                                showSafari = true
+                            }
                         }
-                    }
-                    if isPlain {
-                        Text(env.translated("إذا المضيف ما يوفّر HTTPS، النسخة الآمنة ما رح تشتغل.",
-                                            "Playback needs the source host to offer HTTPS."))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Link(env.translated("افتح رابط HTTP خارج ALTIMA", "Open HTTP link outside ALTIMA"), destination: url)
                     }
                 }
             } else if let raw = row.stream.externalUrl, let url = AddonAPI.webURL(raw, secure: true) {
@@ -402,4 +481,13 @@ struct AddonSourcesView: View {
             }
         }
     }
+}
+
+
+private struct AddonSafariPlayer: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

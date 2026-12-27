@@ -100,6 +100,30 @@ struct AddonStream: Decodable {
         return [2160, 1080, 720, 576, 540, 480, 360, 240].first { text.contains("\($0)p") }
     }
 
+    var bitrateMbps: Double? {
+        let pattern = #"(?i)(\d+(?:[.,]\d+)?)\s*(Mbps|kbps|MB/s|kB/s)(?![A-Za-z])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []),
+              let match = regex.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)),
+              let valueRange = Range(match.range(at: 1), in: label),
+              let unitRange = Range(match.range(at: 2), in: label),
+              let value = Double(label[valueRange].replacingOccurrences(of: ",", with: ".")),
+              value.isFinite, value > 0 else { return nil }
+        switch label[unitRange].lowercased() {
+        case "kbps": return value / 1000
+        case "mb/s": return value * 8
+        case "kb/s": return value * 8 / 1000
+        default: return value
+        }
+    }
+
+    var lowBandwidthRank: Double? {
+        guard !hasCustomHeaders, let url, let parsed = AddonAPI.webURL(url, secure: false) else { return nil }
+        if let bitrateMbps { return bitrateMbps <= 1.5 ? bitrateMbps : nil }
+        if let resolution { return resolution <= 480 ? 2 + Double(resolution) / 1000 : nil }
+        if parsed.pathExtension.lowercased() == "m3u8" { return 3 }
+        return nil
+    }
+
     var hasCustomHeaders: Bool {
         let headers = behaviorHints?.proxyHeaders
         return !(headers?.request ?? [:]).isEmpty || !(headers?.response ?? [:]).isEmpty
@@ -111,8 +135,7 @@ enum AddonAPI {
     private static let session = URLSession(configuration: .ephemeral)
 
     static func manifestURL(_ input: String) -> URL? {
-        guard var parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-        if parts.scheme?.lowercased() == "stremio" { parts.scheme = "https" }
+        guard let parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         guard parts.scheme?.lowercased() == "https", parts.url?.lastPathComponent == "manifest.json",
               parts.host?.isEmpty == false, parts.user == nil, parts.password == nil, parts.fragment == nil else { return nil }
         return parts.url
@@ -125,12 +148,21 @@ enum AddonAPI {
         return parts.url
     }
 
-    static func upgradedURL(_ url: URL) -> URL? {
-        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "http" else { return nil }
-        parts.scheme = "https"
-        if parts.port == 80 { parts.port = nil }
-        return parts.url
+    static func vlcURL(for originalURL: URL) -> URL? {
+        var components = URLComponents()
+        components.scheme = "vlc-x-callback"
+        components.host = "x-callback-url"
+        components.path = "/stream"
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+?#%")
+        guard let value = originalURL.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        components.percentEncodedQuery = "url=" + value
+        return components.url
+    }
+
+    static func manifestList(_ source: String) -> [URL] {
+        source.split(whereSeparator: \.isNewline)
+            .compactMap { manifestURL(String($0)) }
     }
 
     static func endpoint(_ manifestURL: URL, resource: String, type: String, id: String) throws -> URL {
@@ -224,6 +256,23 @@ final class CinemaAddonStore: ObservableObject {
             updated.append(addon)
         }
         return save(updated)
+    }
+
+    func addManifestURLs(_ urls: [URL]) -> [CinemaAddon]? {
+        var known = Set(addons.map { $0.manifestURL.absoluteString })
+        let added = urls.filter { known.insert($0.absoluteString).inserted }.map { url in
+            CinemaAddon(id: UUID(), manifestURL: url,
+                        manifest: AddonManifest(name: url.host ?? "Add-on", resources: [],
+                                                types: nil, idPrefixes: nil, catalogs: nil))
+        }
+        if added.isEmpty { return [] }
+        return save(addons + added) ? added : nil
+    }
+
+    func applyManifest(_ manifest: AddonManifest, to record: CinemaAddon) {
+        guard let current = addons.first(where: { $0.id == record.id }),
+              current.manifestURL.absoluteString == record.manifestURL.absoluteString else { return }
+        _ = update(CinemaAddon(id: current.id, manifestURL: current.manifestURL, manifest: manifest))
     }
 
     func remove(_ id: UUID) -> Bool {

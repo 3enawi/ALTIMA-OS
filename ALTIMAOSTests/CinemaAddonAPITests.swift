@@ -3,7 +3,7 @@ import XCTest
 
 final class CinemaAddonAPITests: XCTestCase {
     func testConfiguredPathPreservesEncodingAndQuery() throws {
-        let manifest = try XCTUnwrap(AddonAPI.manifestURL("stremio://example.org/%7B%22profile%22%3A%22test%22%7D/manifest.json?lang=ar"))
+        let manifest = try XCTUnwrap(AddonAPI.manifestURL("https://example.org/%7B%22profile%22%3A%22test%22%7D/manifest.json?lang=ar"))
         let endpoint = try AddonAPI.endpoint(manifest, resource: "stream", type: "series", id: "tt1234567:2:5")
         XCTAssertEqual(endpoint.absoluteString, "https://example.org/%7B%22profile%22%3A%22test%22%7D/stream/series/tt1234567:2:5.json?lang=ar")
     }
@@ -18,9 +18,34 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertFalse(manifest.supports("stream", type: "movie", id: "custom:123"))
     }
 
-    func testHTTPSUpgradePreservesSignedPathAndQuery() throws {
-        let plain = try XCTUnwrap(URL(string: "http://example.org:80/live/channel.m3u8?token=example"))
-        let secure = try XCTUnwrap(AddonAPI.upgradedURL(plain))
-        XCTAssertEqual(secure.absoluteString, "https://example.org/live/channel.m3u8?token=example")
+    func testVLCReceivesOriginalHTTPURLWithQueryIntact() throws {
+        let value = "http://example.org:80/live/channel.m3u8?key=a%2Bb&quality=480"
+        let original = try XCTUnwrap(URL(string: value))
+        let vlc = try XCTUnwrap(AddonAPI.vlcURL(for: original))
+        let query = URLComponents(url: vlc, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(query?.first(where: { $0.name == "url" })?.value, value)
+    }
+
+    func testImportRetainsEncodedConfiguration() throws {
+        let original = "https://example.org/%7B%22profile%22%3A%22test%22%7D/manifest.json"
+        XCTAssertEqual(AddonAPI.manifestList(original + "\r\n").first?.absoluteString, original)
+    }
+
+    func testWeakConnectionSelectionSkipsHeavyAndUnknownFixedStreams() throws {
+        let json = """
+        [
+          {"name":"480p","url":"http://example.org/live.m3u8"},
+          {"name":"1080p","url":"https://example.org/video.mp4"},
+          {"name":"480p at 10 MB/s","url":"https://example.org/video.mp4"},
+          {"name":"1280 kbps","url":"https://example.org/video.mp4"},
+          {"name":"Unknown","url":"https://example.org/video.mp4"}
+        ]
+        """
+        let sources = try JSONDecoder().decode([AddonStream].self, from: Data(json.utf8))
+        XCTAssertNotNil(sources[0].lowBandwidthRank)
+        XCTAssertNil(sources[1].lowBandwidthRank)
+        XCTAssertNil(sources[2].lowBandwidthRank)
+        XCTAssertEqual(sources[3].lowBandwidthRank, 1.28)
+        XCTAssertNil(sources[4].lowBandwidthRank)
     }
 }

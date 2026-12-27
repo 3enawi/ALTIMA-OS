@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Original source URLs and VLC fallback
+
+- Preserved original provider stream URLs, added list import, and offered Safari or VLC for compatible playback. Low-bandwidth playback can select an identified lighter source directly.
+
 ## Cinema add-ons and live catalogs
 
 - Added encrypted on-device configuration, public manifest parsing, catalogs, title and episode stream lookup, and compatible HTTPS subtitles. Added source quality ordering and adaptive playback targets for slower links.

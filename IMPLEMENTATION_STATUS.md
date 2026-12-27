@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Playback using original links
+
+Add-ons & live accepts a plain-text HTTPS manifest list from Files. Registration saves each link before checking its manifest. The source list passes HTTPS URLs to ALTIMA and opens HTTP URLs unchanged in a Safari viewer. VLC handoff embeds the original URL as an encoded argument and leaves its scheme, port, path and query intact. Third-party playback uses that player's controls. Low-bandwidth mode excludes flagged heavy streams from its suggested play action and continues to request an adaptive limit inside ALTIMA.
+
 ## Cinema add-ons
 
 Use Cinema → Add-ons & live → Add manifest URL. The configured URL remains in device Keychain, and the list displays the provider name and host. Edit or delete an entry from its menu. Open a catalog to browse its entries, or use Show sources on a movie or episode in Discover.

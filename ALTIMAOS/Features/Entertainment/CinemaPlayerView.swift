@@ -30,6 +30,7 @@ private struct RawPlayerLayerView: UIViewRepresentable {
 public struct CinemaPlayerView: View {
     @EnvironmentObject var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @State private var currentItem: LocalMediaItem
     @State private var player: AVPlayer
@@ -202,6 +203,14 @@ public struct CinemaPlayerView: View {
             }
         }
         .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
+            if let original = currentItem.streamURL, let vlc = AddonAPI.vlcURL(for: original) {
+                Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {
+                    guard env.parkedConfirmed, !env.cinemaMotionDetected else { return }
+                    openURL(vlc) { accepted in
+                        if accepted { dismiss() }
+                    }
+                }
+            }
             Button(env.translated("إغلاق", "Close")) { dismiss() }
         } message: {
             Text(currentItem.streamURL == nil

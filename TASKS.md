@@ -1,5 +1,10 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Original URL playback follow-up
+
+- [x] Implement private list import, unchanged playback URLs, and a low-bandwidth play action.
+- [ ] Verify native ALTIMA, Safari HLS and VLC playback against the user's origins on iPad.
+
 ## Cinema add-on follow-up
 
 - [x] Implement add, edit, delete, catalog browsing, source selection and HTTPS subtitle loading.
