@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Cinema favorites, history and recovery
+
+See [playback and recovery](CINEMA_PLAYBACK.md) for the iPad and iPhone workflows and the optional Windows conversion path. Favorites and resume data store title identifiers and times, with fresh source URLs requested when reopening an entry.
+
 ## Native HTTP and optional VideoLAN
 
 Play in ALTIMA passes the original HTTP or HTTPS stream URL to AVPlayer. ATS defaults apply. The optional compatibility build uses VideoLAN’s pinned Swift package for supported local and HTTPS formats and exposes playback, seek, volume and supported video controls to ALTIMA Link. No unsigned compatibility variant is automatically published.

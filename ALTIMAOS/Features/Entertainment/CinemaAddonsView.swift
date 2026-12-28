@@ -179,11 +179,13 @@ private struct AddonEditorSheet: View {
 struct CinemaAddonCatalogsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var store: CinemaAddonStore
+    @ObservedObject private var watch: CinemaWatchStore
     let live: Bool
     let onPlay: ((LocalMediaItem) -> Void)?
 
-    init(store: CinemaAddonStore, live: Bool, onPlay: ((LocalMediaItem) -> Void)? = nil) {
+    init(store: CinemaAddonStore, watch: CinemaWatchStore, live: Bool, onPlay: ((LocalMediaItem) -> Void)? = nil) {
         self.store = store
+        self.watch = watch
         self.live = live
         self.onPlay = onPlay
     }
@@ -218,6 +220,28 @@ struct CinemaAddonCatalogsView: View {
             Text(live ? env.translated("اللايف", "Live TV") : env.translated("كتالوجات الأفلام والمسلسلات", "Movie and series catalogs"))
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
+            if live && !watch.favorites.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(watch.favorites) { channel in
+                            Button {
+                                env.tuneChannel(id: channel.id)
+                            } label: {
+                                Label(channel.title, systemImage: "star.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .contextMenu {
+                                Button(env.translated("إزالة من المفضلة", "Remove favorite"), role: .destructive) {
+                                    watch.toggleFavorite(channel)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if live, let error = env.channelError {
+                Text(error).font(.caption).foregroundStyle(.secondary)
+            }
             if available.isEmpty {
                 ContentUnavailableView {
                     Label(live ? env.translated("ما في كتالوج قنوات مباشرة", "No live channel catalogs")
@@ -296,7 +320,7 @@ private struct AddonCatalogSheet: View {
                         } else {
                             AddonSourcesView(
                                 title: title.name, mediaType: title.type ?? catalog.type,
-                                videoID: title.id, store: store, preferredAddon: addon.id
+                                videoID: title.id, store: store, preferredAddon: addon.id, live: catalog.isLive
                             ) { item in
                                 onPlay(item)
                                 dismiss()
@@ -367,6 +391,12 @@ struct AddonSourcesView: View {
     let mediaType: String
     let videoID: String
     let preferredAddon: UUID?
+    let live: Bool
+    let resumePosition: Double
+
+    private var reference: CinemaSourceReference {
+        .init(title: title, type: mediaType, videoID: videoID, addonID: preferredAddon, live: live)
+    }
     let onPlay: (LocalMediaItem) -> Void
 
     struct ResultRow: Identifiable {
@@ -382,6 +412,7 @@ struct AddonSourcesView: View {
     }
 
     @State private var rows: [ResultRow] = []
+    @State private var favorite = false
     @State private var subtitles: [AddonSubtitle] = []
     @State private var subtitle: AddonSubtitle?
     @State private var loading = true
@@ -393,12 +424,15 @@ struct AddonSourcesView: View {
     @Environment(\.openURL) private var openURL
 
     init(title: String, mediaType: String, videoID: String, store: CinemaAddonStore,
-         preferredAddon: UUID? = nil, onPlay: @escaping (LocalMediaItem) -> Void) {
+         preferredAddon: UUID? = nil, live: Bool = false, resumePosition: Double = 0,
+         onPlay: @escaping (LocalMediaItem) -> Void) {
         self.title = title
         self.mediaType = mediaType
         self.videoID = videoID
         self.store = store
         self.preferredAddon = preferredAddon
+        self.live = live
+        self.resumePosition = resumePosition
         self.onPlay = onPlay
     }
 
@@ -441,6 +475,20 @@ struct AddonSourcesView: View {
             }
         }
         .navigationTitle(title)
+        .toolbar {
+            if live {
+                Button {
+                    env.cinemaWatch.toggleFavorite(reference)
+                    favorite = env.cinemaWatch.favorites.contains { $0.id == reference.id }
+                    env.broadcastPlaybackStatus()
+                } label: {
+                    Label(favorite ? env.translated("إزالة من المفضلة", "Remove favorite")
+                          : env.translated("أضف للمفضلة", "Save favorite"),
+                          systemImage: favorite ? "star.fill" : "star")
+                }
+            }
+        }
+        .onAppear { favorite = env.cinemaWatch.favorites.contains { $0.id == reference.id } }
         .task(id: retry) { await fetchSources() }
         .sheet(isPresented: $showSafari, onDismiss: { safariSource = nil }) {
             if let safariSource { AddonSafariPlayer(url: safariSource) }
@@ -456,10 +504,20 @@ struct AddonSourcesView: View {
         let embeddedSubtitle = row.stream.subtitles?.first(where: {
             ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.secureURL != nil
         })?.secureURL
-        if let item = LocalMediaItem.addonStream(url: url, title: title,
+        if var item = LocalMediaItem.addonStream(url: url, title: title,
                                                 subtitle: subtitle?.secureURL ?? embeddedSubtitle,
                                                 lowBandwidth: lowBandwidth,
                                                 compatibilityDecoder: compatibility) {
+            item.sourceReference = reference
+            if !live {
+                item.resumePositionSeconds = max(resumePosition,
+                    env.cinemaWatch.recent.first(where: { $0.id == reference.id })?.position ?? 0)
+            }
+            let currentRank = row.stream.lowBandwidthRank ?? .infinity
+            item.lighterStreamURL = rows.filter { ($0.stream.lowBandwidthRank ?? .infinity) < currentRank }
+                .sorted { ($0.stream.lowBandwidthRank ?? .infinity) < ($1.stream.lowBandwidthRank ?? .infinity) }
+                .compactMap { $0.stream.url.flatMap { AddonAPI.webURL($0, secure: false) } }
+                .first { $0 != url }
             onPlay(item)
         }
     }

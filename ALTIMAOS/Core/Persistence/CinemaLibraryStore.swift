@@ -22,6 +22,8 @@ public struct LocalMediaItem: Identifiable, Equatable, Codable {
     public var remoteSubtitleURL: URL?
     public var lowBandwidth: Bool?
     var compatibilityDecoder: Bool?
+    var sourceReference: CinemaSourceReference?
+    var lighterStreamURL: URL?
 
     static func addonStream(url: URL, title: String, subtitle: URL?, lowBandwidth: Bool,
                             compatibilityDecoder: Bool = false) -> LocalMediaItem? {

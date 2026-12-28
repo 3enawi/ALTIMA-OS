@@ -51,7 +51,7 @@ public struct ParkedCinemaView: View {
                 case 2: libraryTab(palette: palette, l10n: l10n)
                 case 4: CinemaCatalogView()
                 case 5: CinemaAddonsView(store: env.cinemaAddons)
-                case 6: CinemaAddonCatalogsView(store: env.cinemaAddons, live: true)
+                case 6: CinemaAddonCatalogsView(store: env.cinemaAddons, watch: env.cinemaWatch, live: true)
                 default: splitTab(palette: palette)
                 }
             }

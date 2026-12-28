@@ -32,7 +32,13 @@ public struct CinemaPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    private let onCompatibilityRequested: (() -> Void)?
+    private let onCompatibilityRequested: ((Double) -> Void)?
+    private let onFailure: ((CinemaPlaybackFailure, Double) -> Bool)?
+    private let onLighterSource: ((Double) -> Void)?
+    private let onRelay: ((Double) -> Void)?
+    @State private var failureReason: CinemaPlaybackFailure = .unknown
+    @State private var lastProgressSave = Date.distantPast
+    @State private var remoteOwner = UUID()
     @State private var currentItem: LocalMediaItem
     @State private var player: AVPlayer
     @State private var timeObserver: Any?
@@ -57,8 +63,13 @@ public struct CinemaPlayerView: View {
     @State private var sleepMinutesRemaining: Int = 0
     @State private var autoNextCountdown: Int?
 
-    public init(item: LocalMediaItem, onCompatibilityRequested: (() -> Void)? = nil) {
+    init(item: LocalMediaItem, onCompatibilityRequested: ((Double) -> Void)? = nil,
+         onFailure: ((CinemaPlaybackFailure, Double) -> Bool)? = nil,
+         onLighterSource: ((Double) -> Void)? = nil, onRelay: ((Double) -> Void)? = nil) {
         self.onCompatibilityRequested = onCompatibilityRequested
+        self.onFailure = onFailure
+        self.onLighterSource = onLighterSource
+        self.onRelay = onRelay
         _currentItem = State(initialValue: item)
         let playback = AVPlayerItem(url: item.url)
         if item.lowBandwidth == true {
@@ -177,10 +188,24 @@ public struct CinemaPlayerView: View {
             guard let item = player.currentItem else { return }
             for await status in item.publisher(for: \.status).values {
                 if status == .failed {
-                    isPlaying = false
-                    playbackFailed = true
-                    syncStatusToPhone()
+                    handleFailure(CinemaPlaybackFailure(error: item.error, status: item.errorLog()?.events.last?.errorStatusCode))
                     return
+                }
+            }
+        }
+        .task(id: currentItem.id) {
+            guard currentItem.sourceReference?.live == true else { return }
+            var waitingSince: Date?
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { break }
+                if isPlaying && player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+                    if waitingSince == nil { waitingSince = Date() }
+                    if let waitingSince, Date().timeIntervalSince(waitingSince) >= 12 {
+                        handleFailure(.network)
+                        return
+                    }
+                } else {
+                    waitingSince = nil
                 }
             }
         }
@@ -206,7 +231,13 @@ public struct CinemaPlayerView: View {
         }
         .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
             if let onCompatibilityRequested, currentItem.streamURL == nil || currentItem.streamURL?.scheme?.lowercased() == "https" {
-                Button(env.translated("جرّب مشغّل التوافق الداخلي", "Try compatibility engine")) { onCompatibilityRequested() }
+                Button(env.translated("جرّب مشغّل التوافق الداخلي", "Try compatibility engine")) { onCompatibilityRequested(currentTime) }
+            }
+            if let onLighterSource {
+                Button(env.translated("كمّل بمصدر أخف", "Try lighter source")) { onLighterSource(currentTime) }
+            }
+            if let onRelay {
+                Button(env.translated("تشغيل عبر رابط وسيط", "Play via relay URL")) { onRelay(currentTime) }
             }
             if let original = currentItem.streamURL, let vlc = AddonAPI.vlcURL(for: original) {
                 Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {
@@ -218,15 +249,31 @@ public struct CinemaPlayerView: View {
             }
             Button(env.translated("إغلاق", "Close")) { dismiss() }
         } message: {
-            Text(currentItem.streamURL == nil
-                 ? env.translated("تحقق من الملف.", "Check the file.")
-                 : env.translated("قد يرفض iPadOS اتصال HTTP أو تكون صيغة البث غير مدعومة. جرّب مصدراً آخر.",
-                                  "iPadOS may block HTTP, or the video format may be unsupported. Try another source."))
+            Text(failureReason.message(env))
         }
         .onDisappear {
-            env.library.saveResumePosition(for: currentItem.filename, seconds: currentTime)
+            saveProgress()
             detachPlayer()
-            env.onCinemaRemoteCommand = nil
+            env.clearCinemaRemote(owner: remoteOwner)
+        }
+    }
+
+    private func handleFailure(_ failure: CinemaPlaybackFailure) {
+        guard !playbackFailed else { return }
+        isPlaying = false
+        player.pause()
+        failureReason = failure
+        if onFailure?(failure, currentTime) != true {
+            playbackFailed = true
+            syncStatusToPhone()
+        }
+    }
+
+    private func saveProgress() {
+        if let reference = currentItem.sourceReference {
+            if currentTime >= 5 { env.cinemaWatch.saveProgress(reference, seconds: currentTime, duration: duration) }
+        } else {
+            env.library.saveResumePosition(for: currentItem.filename, seconds: currentTime)
         }
     }
 
@@ -370,6 +417,10 @@ public struct CinemaPlayerView: View {
             Task { @MainActor in
                 guard time.seconds.isFinite else { return }
                 currentTime = time.seconds
+                if currentItem.sourceReference != nil && Date().timeIntervalSince(lastProgressSave) >= 15 {
+                    lastProgressSave = Date()
+                    saveProgress()
+                }
                 if let itemDur = player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
                     duration = itemDur
                 }
@@ -447,7 +498,7 @@ public struct CinemaPlayerView: View {
     }
 
     private func wireRemoteCommands() {
-        env.onCinemaRemoteCommand = { cmd in
+        env.setCinemaRemote(owner: remoteOwner) { cmd in
             switch cmd.kind {
             case .playPause: togglePlayPause()
             case .seekAbsolute:

@@ -59,14 +59,75 @@ public final class AppEnvironment: ObservableObject {
     @Published public var activeSection: AppSection = .home
     @Published public var preferredCinemaTab: Int = 2
     let cinemaAddons = CinemaAddonStore()
+    let cinemaWatch = CinemaWatchStore()
+    @Published private(set) var channelError: String?
+    private var channelTuning: Task<Void, Never>?
+    private var channelRequest: UUID?
+
+    func tuneChannel(id: String) {
+        guard parkedConfirmed, !cinemaMotionDetected,
+              let channel = cinemaWatch.favorites.first(where: { $0.id == id }) else { return }
+        channelError = nil
+        channelTuning?.cancel()
+        let request = UUID()
+        channelRequest = request
+        let addons = cinemaAddons.addons
+        let low = UserDefaults.standard.object(forKey: "cinema.lowBandwidth") as? Bool ?? true
+        channelTuning = Task { [weak self] in
+            let sources = await CinemaSourceResolver.sources(for: channel, addons: addons)
+            guard let self, !Task.isCancelled, request == self.channelRequest,
+                  self.parkedConfirmed, !self.cinemaMotionDetected else { return }
+            guard let selected = CinemaSourceResolver.pick(from: sources, lowBandwidth: low),
+                  var item = LocalMediaItem.addonStream(url: selected.url, title: channel.title,
+                                                       subtitle: nil, lowBandwidth: low) else {
+                channelError = translated("ما لقينا مصدراً مناسباً للقناة.", "No suitable source found for this channel.")
+                broadcastPlaybackStatus()
+                return
+            }
+            item.sourceReference = channel
+            let referenceRank = selected.stream.lowBandwidthRank ?? .infinity
+            item.lighterStreamURL = CinemaSourceResolver.pick(
+                from: sources.filter {
+                    $0.url != selected.url && ($0.stream.lowBandwidthRank ?? .infinity) < referenceRank
+                }, lowBandwidth: true
+            )?.url
+            playAddonItem(item)
+        }
+    }
+
+    private func stepChannel(_ step: Int) {
+        let channels = cinemaWatch.favorites
+        guard !channels.isEmpty else { return }
+        let active = activeVideoItem?.sourceReference?.id
+        let current = channels.firstIndex { $0.id == active }
+        let target = current.map { ($0 + step + channels.count) % channels.count }
+            ?? (step < 0 ? channels.count - 1 : 0)
+        tuneChannel(id: channels[target].id)
+    }
 
     func playAddonItem(_ item: LocalMediaItem) {
         guard parkedConfirmed, !cinemaMotionDetected else { return }
+        channelTuning?.cancel()
+        channelRequest = nil
+        channelError = nil
+        if let channel = item.sourceReference { cinemaWatch.rememberChannel(channel) }
         activeVideoItem = item
     }
 
     // Remote cinema command channel forwarded to active CinemaPlayerView
-    public var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
+    private var onCinemaRemoteCommand: ((CinemaRemoteCommand) -> Void)?
+    private var cinemaRemoteOwner: UUID?
+
+    func setCinemaRemote(owner: UUID, handler: @escaping (CinemaRemoteCommand) -> Void) {
+        cinemaRemoteOwner = owner
+        onCinemaRemoteCommand = handler
+    }
+
+    func clearCinemaRemote(owner: UUID) {
+        guard cinemaRemoteOwner == owner else { return }
+        cinemaRemoteOwner = nil
+        onCinemaRemoteCommand = nil
+    }
     private var cancellables = Set<AnyCancellable>()
     private var cinemaStatus: PlaybackStatusPayload?
 
@@ -285,6 +346,12 @@ public final class AppEnvironment: ObservableObject {
 
     public func handleRemoteCommand(_ cmd: CinemaRemoteCommand) {
         switch cmd.kind {
+        case .tuneChannel:
+            if let id = cmd.stringValue { tuneChannel(id: id) }
+        case .nextChannel: stepChannel(1)
+        case .previousChannel: stepChannel(-1)
+        case .lastChannel:
+            if let id = cinemaWatch.previousChannelID { tuneChannel(id: id) }
         case .requestLibrary:
             broadcastPlaybackStatus(includeLibrary: true)
             return
@@ -385,6 +452,10 @@ public final class AppEnvironment: ObservableObject {
             volume: playerVolume ?? lastVideo?.volume ?? (activeVideoItem == nil ? audio.playbackVolume : nil),
             videoRate: videoRate ?? lastVideo?.videoRate,
             videoFillsScreen: videoFillsScreen ?? lastVideo?.videoFillsScreen,
+            favoriteChannels: parkedConfirmed && !cinemaMotionDetected ? cinemaWatch.favorites.map {
+                RemoteMediaItem(id: $0.id, title: $0.title)
+            } : [],
+            channelError: channelError,
             library: includeLibrary ? library.items.filter { parkedConfirmed && !cinemaMotionDetected && $0.kind == .video }.prefix(100).map {
                 RemoteMediaItem(id: $0.id, title: $0.displayTitle)
             } : nil
@@ -420,7 +491,11 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func resetAllData() {
+        channelTuning?.cancel()
+        channelRequest = nil
+        channelError = nil
         cinemaAddons.clear()
+        cinemaWatch.clear()
         KeychainHelper.save("", account: CatalogAPI.tmdbAccount)
         KeychainHelper.save("", account: CatalogAPI.omdbAccount)
         clearParkingSpot()

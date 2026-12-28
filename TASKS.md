@@ -1,5 +1,11 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Cinema daily controls verification
+
+- [x] Add favorite channel remote, live recovery, add-on resume and playback diagnostics.
+- [x] Add optional compatibility and prepared HLS entry points.
+- [ ] Build on macOS and verify source recovery, live favorites and the remote against real streams.
+
 ## Playback compatibility verification
 
 - [x] Route original HTTP URLs to the native player and implement the optional internal VideoLAN variant.

@@ -97,6 +97,20 @@ struct CinemaCompatibilityPlayer: View {
     @State private var cues: [SubtitleCue] = []
     @State private var restoredPosition = false
     let item: LocalMediaItem
+    let onFailure: (CinemaPlaybackFailure, Double) -> Bool
+    let onLighterSource: ((Double) -> Void)?
+    let onRelay: (Double) -> Void
+    @State private var remoteOwner = UUID()
+    @State private var lastProgressSave = Date.distantPast
+    @State private var reportedFailure = false
+
+    init(item: LocalMediaItem, onFailure: @escaping (CinemaPlaybackFailure, Double) -> Bool,
+         onLighterSource: ((Double) -> Void)?, onRelay: @escaping (Double) -> Void) {
+        self.item = item
+        self.onFailure = onFailure
+        self.onLighterSource = onLighterSource
+        self.onRelay = onRelay
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -133,9 +147,15 @@ struct CinemaCompatibilityPlayer: View {
                     .background(.black.opacity(0.75), in: Capsule())
                 }
                 if engine.failed {
-                    Text(env.translated("مشغّل التوافق ما قدر يفتح المصدر.", "The compatibility engine could not open this source."))
-                        .padding(8)
-                        .background(.regularMaterial, in: Capsule())
+                    VStack(spacing: 8) {
+                        Text(env.translated("مشغّل التوافق ما قدر يفتح المصدر.", "The compatibility engine could not open this source."))
+                        if let onLighterSource {
+                            Button(env.translated("كمّل بمصدر أخف", "Try lighter source")) { onLighterSource(engine.position) }
+                        }
+                        Button(env.translated("تشغيل عبر رابط وسيط", "Play via relay URL")) { onRelay(engine.position) }
+                    }
+                    .padding(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             .padding(22)
@@ -143,9 +163,17 @@ struct CinemaCompatibilityPlayer: View {
             UltraDimOverlay(dimLevel: env.dimLevel)
         }
         .task {
-            env.onCinemaRemoteCommand = { command in handle(command) }
+            env.setCinemaRemote(owner: remoteOwner) { command in handle(command) }
             while !Task.isCancelled {
                 engine.refresh()
+                if engine.failed && !reportedFailure {
+                    reportedFailure = true
+                    if onFailure(.unknown, engine.position) { return }
+                }
+                if item.sourceReference != nil && Date().timeIntervalSince(lastProgressSave) >= 15 {
+                    lastProgressSave = Date()
+                    saveProgress()
+                }
                 if !restoredPosition && engine.player.isSeekable && engine.duration > 0 {
                     restoredPosition = true
                     if item.resumePositionSeconds > 0 { engine.seek(item.resumePositionSeconds) }
@@ -163,9 +191,19 @@ struct CinemaCompatibilityPlayer: View {
             }
         }
         .onDisappear {
-            env.library.saveResumePosition(for: item.filename, seconds: engine.position)
+            saveProgress()
             engine.stop()
-            env.onCinemaRemoteCommand = nil
+            env.clearCinemaRemote(owner: remoteOwner)
+        }
+    }
+
+    private func saveProgress() {
+        if let source = item.sourceReference {
+            if engine.position >= 5 {
+                env.cinemaWatch.saveProgress(source, seconds: engine.position, duration: engine.duration)
+            }
+        } else {
+            env.library.saveResumePosition(for: item.filename, seconds: engine.position)
         }
     }
 

@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Cinema daily controls and recovery
+
+- Added live favorites and an iPhone channel remote, resume for add-on titles, bounded live retry, lighter-source recovery, and source diagnostics. Added a relay URL action and Windows HLS preparation for local media.
+
 ## Native playback and compatibility build
 
 - Added original HTTP URL playback through AVPlayer and an optional VideoLAN engine for additional local and HTTPS formats. Both route companion playback commands through ALTIMA.

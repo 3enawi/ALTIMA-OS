@@ -16,6 +16,7 @@ struct CinemaCatalogView: View {
     @State private var error: String?
     @State private var selectedTitle: CatalogTitle?
     @State private var pendingPlayback: LocalMediaItem?
+    @State private var selectedResume: CinemaContinueItem?
     @State private var refresh = 0
 
     private var languageCode: String { env.language == .arabic ? "ar-AE" : "en-US" }
@@ -36,6 +37,7 @@ struct CinemaCatalogView: View {
                 }
             }
 
+            continueWatching
             if token.isEmpty {
                 ContentUnavailableView {
                     Label(env.translated("اربط TMDB للبدء", "Connect TMDB to get started"), systemImage: "film")
@@ -120,7 +122,7 @@ struct CinemaCatalogView: View {
             pendingPlayback = nil
         }) {
             NavigationStack {
-                CinemaAddonCatalogsView(store: env.cinemaAddons, live: false) { item in
+                CinemaAddonCatalogsView(store: env.cinemaAddons, watch: env.cinemaWatch, live: false) { item in
                     pendingPlayback = item
                     showingProviderCatalogs = false
                 }
@@ -136,6 +138,20 @@ struct CinemaCatalogView: View {
                 refresh += 1
             }
         }
+        .sheet(item: $selectedResume, onDismiss: {
+            if let pendingPlayback { env.playAddonItem(pendingPlayback) }
+            pendingPlayback = nil
+        }) { recent in
+            NavigationStack {
+                AddonSourcesView(title: recent.source.title, mediaType: recent.source.type,
+                                 videoID: recent.source.videoID, store: env.cinemaAddons,
+                                 preferredAddon: recent.source.addonID, resumePosition: recent.position) { item in
+                    pendingPlayback = item
+                    selectedResume = nil
+                }
+                .toolbar { Button(env.translated("تم", "Done")) { selectedResume = nil } }
+            }
+        }
         .sheet(item: $selectedTitle, onDismiss: {
             if let pendingPlayback { env.playAddonItem(pendingPlayback) }
             pendingPlayback = nil
@@ -149,6 +165,30 @@ struct CinemaCatalogView: View {
         let language: String
         let refresh: Int
         let kind: CatalogMediaKind?
+    }
+
+    private var continueWatching: some View {
+        let resume = env.cinemaWatch.recent
+        return Group {
+            if !resume.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(env.translated("كمّل المشاهدة", "Continue watching")).font(.headline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(resume) { item in
+                                Button {
+                                    selectedResume = item
+                                } label: {
+                                    Label(item.source.title, systemImage: "play.circle")
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var searchBar: some View {

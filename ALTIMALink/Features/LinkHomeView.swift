@@ -327,6 +327,33 @@ public struct LinkHomeView: View {
                     remoteTile("Night / Day", icon: "circle.lefthalf.filled") { sendCmd(.toggleNightMode) }
                 }
 
+                if let status = client.lastStatus, let channels = status.favoriteChannels, !channels.isEmpty {
+                    HStack {
+                        Button { sendCmd(.previousChannel) } label: {
+                            Label("Previous channel", systemImage: "chevron.backward").labelStyle(.iconOnly)
+                        }
+                        Menu {
+                            Button("Last watched channel") { sendCmd(.lastChannel) }
+                            ForEach(channels) { channel in
+                                Button(channel.title) {
+                                    client.send(.remoteCommand(CinemaRemoteCommand(kind: .tuneChannel, stringValue: channel.id)))
+                                }
+                            }
+                        } label: {
+                            Label("Favorite channels", systemImage: "star")
+                                .frame(maxWidth: .infinity)
+                        }
+                        Button { sendCmd(.nextChannel) } label: {
+                            Label("Next channel", systemImage: "chevron.forward").labelStyle(.iconOnly)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(client.connectedHostName == nil)
+                }
+                if let error = client.lastStatus?.channelError, client.connectedHostName != nil {
+                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                }
+
                 if !client.remoteLibrary.isEmpty {
                     Menu {
                         ForEach(client.remoteLibrary) { video in

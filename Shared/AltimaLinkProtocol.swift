@@ -260,6 +260,10 @@ public enum CinemaRemoteCommandKind: String, Codable, Equatable {
     case toggleTouchLock
     case toggleHUD
     case toggleNightMode
+    case tuneChannel
+    case nextChannel
+    case previousChannel
+    case lastChannel
     case openSection
 }
 
@@ -295,6 +299,8 @@ public struct PlaybackStatusPayload: Codable, Equatable {
     public let volume: Double?
     public let videoRate: Double?
     public let videoFillsScreen: Bool?
+    public let favoriteChannels: [RemoteMediaItem]?
+    public let channelError: String?
 
     public init(
         title: String,
@@ -310,6 +316,8 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         volume: Double? = nil,
         videoRate: Double? = nil,
         videoFillsScreen: Bool? = nil,
+        favoriteChannels: [RemoteMediaItem]? = nil,
+        channelError: String? = nil,
         library: [RemoteMediaItem]? = nil
     ) {
         self.title = title
@@ -326,6 +334,8 @@ public struct PlaybackStatusPayload: Codable, Equatable {
         self.volume = volume
         self.videoRate = videoRate
         self.videoFillsScreen = videoFillsScreen
+        self.favoriteChannels = favoriteChannels
+        self.channelError = channelError
     }
 }
 
