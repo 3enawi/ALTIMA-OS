@@ -11,8 +11,8 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     ENABLE_BITCODE: NO
-    MARKETING_VERSION: "0.3.1"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "5"
 
 targets:
   ALTIMAOS:
@@ -35,8 +35,8 @@ targets:
       path: ALTIMAOS/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA OS
-        CFBundleShortVersionString: "0.3.1"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "0.4.0"
+        CFBundleVersion: "5"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: false
         UILaunchScreen:
@@ -74,6 +74,8 @@ targets:
           - maps
           - shahid
           - disneyplus
+          - vlc
+          - vlc-x-callback
 
   ALTIMALink:
     type: application
@@ -92,8 +94,8 @@ targets:
       path: ALTIMALink/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA Link
-        CFBundleShortVersionString: "0.3.1"
-        CFBundleVersion: "4"
+        CFBundleShortVersionString: "0.4.0"
+        CFBundleVersion: "5"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: ""

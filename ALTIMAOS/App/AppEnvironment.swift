@@ -270,7 +270,7 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS v0.3.1 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.4.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()
