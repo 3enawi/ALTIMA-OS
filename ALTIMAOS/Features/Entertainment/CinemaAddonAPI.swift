@@ -80,6 +80,22 @@ struct AddonSubtitle: Decodable, Identifiable, Hashable {
     let lang: String?
     var secureURL: URL? { AddonAPI.webURL(url, secure: true) }
     var playbackURL: URL? { AddonAPI.webURL(url, secure: false) }
+
+    var isArabic: Bool {
+        let normalized = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return ["ar", "ara", "arb"].contains(normalized)
+            || normalized.hasPrefix("ar-")
+            || normalized.hasPrefix("ar_")
+            || normalized.contains("arab")
+            || normalized.contains("عرب")
+    }
+
+    var displayLanguage: String {
+        if isArabic { return "العربية" }
+        let trimmed = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "—" : trimmed
+    }
 }
 
 struct AddonStream: Decodable {
@@ -222,6 +238,54 @@ enum AddonAPI {
 
     static func subtitleData(_ url: URL) async throws -> Data {
         try await bytes(url, maxCount: 2_000_000, accept: "*/*", allowHTTP: true)
+    }
+
+    /// Queries all installed subtitle add-ons (including refreshing uninitialized SubDL-like manifests)
+    /// and returns deduplicated subtitles with Arabic entries prioritized first.
+    static func fetchArabicSubtitles(from addons: [CinemaAddon], type: String, id: String) async -> [AddonSubtitle] {
+        guard !addons.isEmpty, !id.isEmpty else { return [] }
+        let fetched: [AddonSubtitle] = await withTaskGroup(of: [AddonSubtitle].self) { group in
+            for addon in addons {
+                let host = addon.manifestURL.host?.lowercased() ?? ""
+                let looksLikeSubAddon = host.contains("subdl") || host.contains("sub")
+                let supportsSubs = addon.manifest.supports("subtitles", type: type, id: id)
+                guard supportsSubs || (addon.manifest.resources.isEmpty && looksLikeSubAddon) else { continue }
+                group.addTask {
+                    var activeAddon = addon
+                    if activeAddon.manifest.resources.isEmpty,
+                       let refreshed = try? await manifest(at: activeAddon.manifestURL) {
+                        activeAddon.manifest = refreshed
+                        guard activeAddon.manifest.supports("subtitles", type: type, id: id) else { return [] }
+                    }
+                    return (try? await subtitles(activeAddon, type: type, id: id)) ?? []
+                }
+            }
+            var collected: [AddonSubtitle] = []
+            for await batch in group {
+                collected.append(contentsOf: batch)
+            }
+            return collected
+        }
+        var seen = Set<String>()
+        let unique = fetched.filter { sub in
+            guard let key = sub.playbackURL?.absoluteString else { return false }
+            return seen.insert(key).inserted
+        }
+        let arabic = unique.filter(\.isArabic)
+        return arabic.isEmpty ? unique : arabic
+    }
+
+    /// Tries up to 4 candidate subtitle URLs in order until one downloads and parses into valid cues.
+    static func loadFirstWorkingSubtitle(from candidates: [URL]) async -> (url: URL, cues: [SubtitleCue])? {
+        for url in candidates.prefix(4) {
+            if Task.isCancelled { return nil }
+            guard let data = try? await subtitleData(url) else { continue }
+            let parsed = SRTSubtitleParser.parse(data: data)
+            if !parsed.isEmpty {
+                return (url, parsed)
+            }
+        }
+        return nil
     }
 
     private static func decode<Value: Decodable>(_ url: URL) async throws -> Value {

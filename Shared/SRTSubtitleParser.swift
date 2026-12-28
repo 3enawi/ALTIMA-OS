@@ -44,6 +44,7 @@ public enum SRTSubtitleParser {
         let normalized = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\n[ \t]+\n", with: "\n\n", options: .regularExpression)
         let blocks = normalized.components(separatedBy: "\n\n")
         var cues: [SubtitleCue] = []
         var nextID = 1
@@ -127,6 +128,7 @@ public enum SRTSubtitleParser {
 
     private static func stripTags(_ text: String) -> String {
         text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\{\\\\[^}]*\\}", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -34,4 +34,12 @@ final class SRTSubtitleParserTests: XCTestCase {
         XCTAssertEqual(cues.count, 1)
         XCTAssertEqual(cues[0].text, "Hello Altima")
     }
+
+    func testParsesWhitespaceBlankLinesAndStripsASSTags() {
+        let srt = "1\n00:00:01,000 --> 00:00:03,000\n{\\an8}السطر الأول\n   \n2\n00:00:04,000 --> 00:00:06,000\n{\\i1}السطر الثاني{\\i0}"
+        let cues = SRTSubtitleParser.parse(string: srt)
+        XCTAssertEqual(cues.count, 2)
+        XCTAssertEqual(cues[0].text, "السطر الأول")
+        XCTAssertEqual(cues[1].text, "السطر الثاني")
+    }
 }

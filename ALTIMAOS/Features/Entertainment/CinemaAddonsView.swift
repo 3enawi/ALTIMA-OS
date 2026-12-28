@@ -42,10 +42,22 @@ struct CinemaAddonsView: View {
                 ForEach(store.addons) { addon in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(addon.manifest.name).font(.headline)
-                                Text(addon.manifestURL.host ?? "")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    Text(addon.manifestURL.host ?? "")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    let isSub = addon.manifest.resources.contains(where: { $0.name == "subtitles" })
+                                        || (addon.manifestURL.host?.lowercased().contains("subdl") == true)
+                                    if isSub {
+                                        Text(env.translated("ترجمة عربية تلقائية", "Auto Arabic Subs"))
+                                            .font(.caption2.weight(.bold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.green.opacity(0.2)))
+                                            .foregroundStyle(.green)
+                                    }
+                                }
                             }
                             Spacer()
                             Menu {
@@ -453,7 +465,7 @@ struct AddonSourcesView: View {
             if !subtitles.isEmpty {
                 Picker(env.translated("الترجمة", "Subtitles"), selection: $subtitle) {
                     Text(env.translated("بدون ترجمة إضافية", "No add-on subtitles")).tag(nil as AddonSubtitle?)
-                    ForEach(subtitles, id: \.self) { item in Text(item.lang ?? "—").tag(Optional(item)) }
+                    ForEach(subtitles, id: \.self) { item in Text(item.displayLanguage).tag(Optional(item)) }
                 }
             }
 
@@ -502,7 +514,7 @@ struct AddonSourcesView: View {
         guard env.parkedConfirmed, !env.cinemaMotionDetected,
               let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) else { return }
         let embeddedSubtitle = row.stream.subtitles?.first(where: {
-            ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.playbackURL != nil
+            $0.isArabic && $0.playbackURL != nil
         })?.playbackURL
         if var item = LocalMediaItem.addonStream(url: url, title: title,
                                                 subtitle: subtitle?.playbackURL ?? embeddedSubtitle,
@@ -629,9 +641,12 @@ struct AddonSourcesView: View {
                     rows += values.map { ResultRow(addon: name, stream: $0) }
                 case let .subtitles(values):
                     let known = Set(subtitles)
-                    subtitles += Set(values.filter { $0.secureURL != nil }).subtracting(known).sorted { ($0.lang ?? "") < ($1.lang ?? "") }
+                    subtitles += Set(values.filter { $0.playbackURL != nil }).subtracting(known).sorted {
+                        if $0.isArabic != $1.isArabic { return $0.isArabic }
+                        return $0.displayLanguage < $1.displayLanguage
+                    }
                     if subtitle == nil {
-                        subtitle = subtitles.first { ["ar", "ara"].contains($0.lang?.lowercased() ?? "") }
+                        subtitle = subtitles.first { $0.isArabic }
                     }
                 case .failed:
                     failures += 1

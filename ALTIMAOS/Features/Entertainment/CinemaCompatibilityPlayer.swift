@@ -266,11 +266,29 @@ struct CinemaCompatibilityPlayer: View {
             }
         }
         .task(id: item.id) {
-            if let url = item.remoteSubtitleURL, let data = try? await AddonAPI.subtitleData(url) {
+            var candidates: [URL] = []
+            if let explicit = item.remoteSubtitleURL {
+                candidates.append(explicit)
+            }
+            if let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: candidates) {
                 guard !Task.isCancelled else { return }
-                cues = SRTSubtitleParser.parse(data: data)
-            } else if let url = item.subtitleURL, let data = try? Data(contentsOf: url) {
-                cues = SRTSubtitleParser.parse(data: data)
+                cues = loaded.cues
+                return
+            }
+            if let local = item.subtitleURL, let data = try? Data(contentsOf: local) {
+                let parsed = SRTSubtitleParser.parse(data: data)
+                if !parsed.isEmpty {
+                    cues = parsed
+                    return
+                }
+            }
+            guard let ref = item.sourceReference, !ref.live else { return }
+            let autoSubs = await AddonAPI.fetchArabicSubtitles(from: env.cinemaAddons.addons, type: ref.type, id: ref.videoID)
+            let fallbackURLs = autoSubs.compactMap(\.playbackURL).filter { !candidates.contains($0) }
+            if let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: fallbackURLs) {
+                guard !Task.isCancelled else { return }
+                cues = loaded.cues
+                subtitleEnabled = true
             }
         }
         .onDisappear {

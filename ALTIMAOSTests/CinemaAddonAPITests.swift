@@ -107,4 +107,16 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertEqual(item.compatibilityDecoder, true)
         XCTAssertEqual(item.url.absoluteString, httpURL.absoluteString)
     }
+
+    func testArabicSubtitleLanguageMatching() {
+        XCTAssertTrue(AddonSubtitle(id: "1", url: "https://example.org/1.srt", lang: "ar").isArabic)
+        XCTAssertTrue(AddonSubtitle(id: "2", url: "https://example.org/2.srt", lang: "ara").isArabic)
+        XCTAssertTrue(AddonSubtitle(id: "3", url: "https://example.org/3.srt", lang: "arb").isArabic)
+        XCTAssertTrue(AddonSubtitle(id: "4", url: "https://example.org/4.srt", lang: "ar-SA").isArabic)
+        XCTAssertTrue(AddonSubtitle(id: "5", url: "https://example.org/5.srt", lang: "Arabic").isArabic)
+        XCTAssertTrue(AddonSubtitle(id: "6", url: "https://example.org/6.srt", lang: "العربية").isArabic)
+        XCTAssertFalse(AddonSubtitle(id: "7", url: "https://example.org/7.srt", lang: "en").isArabic)
+        XCTAssertFalse(AddonSubtitle(id: "8", url: "https://example.org/8.srt", lang: "fr").isArabic)
+        XCTAssertEqual(AddonSubtitle(id: "1", url: "https://example.org/1.srt", lang: "ara").displayLanguage, "العربية")
+    }
 }
