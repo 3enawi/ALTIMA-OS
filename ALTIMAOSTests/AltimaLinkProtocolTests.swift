@@ -12,7 +12,8 @@ final class AltimaLinkProtocolTests: XCTestCase {
                 speedMPS: 22.0,
                 courseDegrees: 90.0,
                 altitudeMeters: 10.0,
-                horizontalAccuracy: 5.0
+                horizontalAccuracy: 5.0,
+                timestamp: Date(timeIntervalSince1970: 1_766_884_824)
             )
         )
 
