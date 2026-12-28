@@ -98,10 +98,11 @@ public struct SettingsView: View {
     }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        OEMCard(palette: env.palette, padding: 20) {
+        let builtContent = content()
+        return OEMCard(palette: env.palette, padding: 20) {
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                content()
+                builtContent
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
