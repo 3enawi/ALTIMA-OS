@@ -72,4 +72,39 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertEqual(sources[3].lowBandwidthRank, 1.28)
         XCTAssertNil(sources[4].lowBandwidthRank)
     }
+
+    func testStreamWithCustomHeadersRemainsPlayableAndRanked() throws {
+        let json = """
+        {
+          "name": "480p",
+          "url": "http://example.org/live/stream.m3u8",
+          "behaviorHints": {
+            "proxyHeaders": {
+              "request": {
+                "Referer": "https://example.org/",
+                "User-Agent": "AltimaTest/1.0"
+              }
+            }
+          }
+        }
+        """
+        let stream = try JSONDecoder().decode(AddonStream.self, from: Data(json.utf8))
+        XCTAssertTrue(stream.hasCustomHeaders)
+        XCTAssertEqual(stream.requestHeaders["Referer"], "https://example.org/")
+        XCTAssertEqual(stream.requestHeaders["User-Agent"], "AltimaTest/1.0")
+        XCTAssertNotNil(stream.lowBandwidthRank)
+        let url = try XCTUnwrap(URL(string: try XCTUnwrap(stream.url)))
+        let item = try XCTUnwrap(LocalMediaItem.addonStream(url: url, title: "Live", subtitle: nil,
+                                                            lowBandwidth: true, requestHeaders: stream.requestHeaders))
+        XCTAssertEqual(item.requestHeaders?["Referer"], "https://example.org/")
+        XCTAssertEqual(item.requestHeaders?["User-Agent"], "AltimaTest/1.0")
+    }
+
+    func testCompatibilitySelectionAcceptsHTTPAndHTTPS() throws {
+        let httpURL = try XCTUnwrap(URL(string: "http://example.org:8080/live/stream.mkv?token=a%2Bb"))
+        let item = try XCTUnwrap(LocalMediaItem.addonStream(url: httpURL, title: "HTTP MKV", subtitle: nil,
+                                                            lowBandwidth: false, compatibilityDecoder: true))
+        XCTAssertEqual(item.compatibilityDecoder, true)
+        XCTAssertEqual(item.url.absoluteString, httpURL.absoluteString)
+    }
 }

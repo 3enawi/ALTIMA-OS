@@ -79,6 +79,7 @@ struct AddonSubtitle: Decodable, Identifiable, Hashable {
     let url: String
     let lang: String?
     var secureURL: URL? { AddonAPI.webURL(url, secure: true) }
+    var playbackURL: URL? { AddonAPI.webURL(url, secure: false) }
 }
 
 struct AddonStream: Decodable {
@@ -127,11 +128,15 @@ struct AddonStream: Decodable {
     }
 
     var lowBandwidthRank: Double? {
-        guard !hasCustomHeaders, let url, let parsed = AddonAPI.webURL(url, secure: false) else { return nil }
+        guard let url, let parsed = AddonAPI.webURL(url, secure: false) else { return nil }
         if let bitrateMbps { return bitrateMbps <= 1.5 ? bitrateMbps : nil }
         if let resolution { return resolution <= 480 ? 2 + Double(resolution) / 1000 : nil }
         if parsed.pathExtension.lowercased() == "m3u8" { return 3 }
         return nil
+    }
+
+    var requestHeaders: [String: String] {
+        behaviorHints?.proxyHeaders?.request ?? [:]
     }
 
     var hasCustomHeaders: Bool {
@@ -216,21 +221,23 @@ enum AddonAPI {
     }
 
     static func subtitleData(_ url: URL) async throws -> Data {
-        try await bytes(url, maxCount: 2_000_000, accept: "*/*")
+        try await bytes(url, maxCount: 2_000_000, accept: "*/*", allowHTTP: true)
     }
 
     private static func decode<Value: Decodable>(_ url: URL) async throws -> Value {
-        let data = try await bytes(url, maxCount: 2_000_000, accept: "application/json")
+        let data = try await bytes(url, maxCount: 2_000_000, accept: "application/json", allowHTTP: false)
         return try JSONDecoder().decode(Value.self, from: data)
     }
 
-    private static func bytes(_ url: URL, maxCount: Int, accept: String) async throws -> Data {
-        guard url.scheme?.lowercased() == "https" else { throw Failure.invalidURL }
+    private static func bytes(_ url: URL, maxCount: Int, accept: String, allowHTTP: Bool) async throws -> Data {
+        let scheme = url.scheme?.lowercased()
+        guard scheme == "https" || (allowHTTP && scheme == "http") else { throw Failure.invalidURL }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue(accept, forHTTPHeaderField: "Accept")
         let (bytes, response) = try await session.bytes(for: request)
+        let finalScheme = (response as? HTTPURLResponse)?.url?.scheme?.lowercased()
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              http.url?.scheme?.lowercased() == "https" else { throw Failure.unavailable }
+              finalScheme == "https" || (allowHTTP && finalScheme == "http") else { throw Failure.unavailable }
         guard http.expectedContentLength <= Int64(maxCount) else { throw Failure.tooLarge }
         var data = Data()
         for try await byte in bytes {

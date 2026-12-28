@@ -13,10 +13,22 @@ private final class CinemaCompatibilityEngine: ObservableObject {
     @Published var rate: Double = 1
     @Published var fillsScreen = false
 
-    func load(_ url: URL) -> Bool {
+    func load(_ url: URL, headers: [String: String]?, lowBandwidth: Bool) -> Bool {
         guard let media = VLCMedia(url: url) else {
             failed = true
             return false
+        }
+        media.addOption(":network-caching=\(lowBandwidth ? 2000 : 1200)")
+        media.addOption(":http-reconnect")
+        if let headers {
+            for (key, value) in headers {
+                let lower = key.lowercased()
+                if lower == "referer" || lower == "referrer" {
+                    media.addOption(":http-referrer=\(value)")
+                } else if lower == "user-agent" {
+                    media.addOption(":http-user-agent=\(value)")
+                }
+            }
         }
         player.media = media
         return true
@@ -117,13 +129,63 @@ struct CinemaCompatibilityPlayer: View {
             Color.black.ignoresSafeArea()
             CinemaVLCSurface(player: engine.player)
                 .onTapGesture { if !touchLocked { controlsVisible.toggle() } }
-                .onAppear { if engine.load(item.url) { engine.start() } }
+                .onAppear {
+                    if engine.load(item.url, headers: item.requestHeaders, lowBandwidth: item.lowBandwidth == true) {
+                        engine.start()
+                    }
+                }
 
-            VStack(spacing: 16) {
-                HStack {
-                    Text(item.displayTitle).lineLimit(1)
-                    Spacer()
-                    Button(env.translated("إغلاق", "Close")) { dismiss() }
+            VStack(spacing: 14) {
+                if controlsVisible && !touchLocked {
+                    HStack(spacing: 12) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "chevron.backward")
+                                .font(.headline)
+                                .padding(10)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                        Text(item.displayTitle).font(.headline).lineLimit(1)
+                        if item.sourceReference?.live == true {
+                            Text("LIVE")
+                                .font(.caption2.weight(.black))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.red))
+                        }
+                        Spacer()
+                        Button { engine.toggleFill() } label: {
+                            Image(systemName: engine.fillsScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                .padding(10)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                        Button { subtitleEnabled.toggle() } label: {
+                            Image(systemName: subtitleEnabled ? "captions.bubble.fill" : "captions.bubble")
+                                .padding(10)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                        Button {
+                            touchLocked = true
+                            sync()
+                        } label: {
+                            Image(systemName: "lock.fill")
+                                .padding(10)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                    }
+                } else if touchLocked {
+                    HStack {
+                        Spacer()
+                        Button {
+                            touchLocked = false
+                            sync()
+                        } label: {
+                            Label(env.translated("فك القفل", "Unlock"), systemImage: "lock.open.fill")
+                                .font(.footnote.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(Color.black.opacity(0.68)))
+                        }
+                    }
                 }
                 if subtitleEnabled, let cue = SRTSubtitleParser.cue(in: cues, at: engine.position, offset: subtitleOffset) {
                     Spacer()
@@ -135,26 +197,47 @@ struct CinemaCompatibilityPlayer: View {
                     Spacer()
                 }
                 if controlsVisible && !touchLocked {
-                    HStack(spacing: 28) {
-                        Button { engine.seek(engine.position - 10) } label: { Image(systemName: "gobackward.10") }
-                            .disabled(engine.duration <= 0)
-                        Button { engine.togglePlayback() } label: { Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill") }
-                        Button { engine.seek(engine.position + 10) } label: { Image(systemName: "goforward.10") }
-                            .disabled(engine.duration <= 0)
+                    VStack(spacing: 10) {
+                        if engine.duration > 0 {
+                            HStack(spacing: 10) {
+                                Text(formatTime(engine.position)).font(.caption.monospacedDigit())
+                                Slider(
+                                    value: Binding(
+                                        get: { min(max(0, engine.position), engine.duration) },
+                                        set: { engine.seek($0) }
+                                    ),
+                                    in: 0...max(1, engine.duration)
+                                )
+                                .tint(env.palette.accent)
+                                Text(formatTime(engine.duration)).font(.caption.monospacedDigit())
+                            }
+                        }
+                        HStack(spacing: 28) {
+                            Button { engine.seek(engine.position - 10) } label: { Image(systemName: "gobackward.10") }
+                                .disabled(engine.duration <= 0)
+                            Button { engine.togglePlayback() } label: { Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill") }
+                            Button { engine.seek(engine.position + 10) } label: { Image(systemName: "goforward.10") }
+                                .disabled(engine.duration <= 0)
+                        }
+                        .font(.title2)
                     }
-                    .font(.title2)
-                    .padding()
-                    .background(.black.opacity(0.75), in: Capsule())
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
                 }
                 if engine.failed {
                     VStack(spacing: 8) {
                         Text(env.translated("مشغّل التوافق ما قدر يفتح المصدر.", "The compatibility engine could not open this source."))
-                        if let onLighterSource {
-                            Button(env.translated("كمّل بمصدر أخف", "Try lighter source")) { onLighterSource(engine.position) }
+                        HStack(spacing: 10) {
+                            if let onLighterSource {
+                                Button(env.translated("كمّل بمصدر أخف", "Try lighter source")) { onLighterSource(engine.position) }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            Button(env.translated("تشغيل عبر رابط وسيط", "Play via relay URL")) { onRelay(engine.position) }
+                                .buttonStyle(.bordered)
                         }
-                        Button(env.translated("تشغيل عبر رابط وسيط", "Play via relay URL")) { onRelay(engine.position) }
                     }
-                    .padding(8)
+                    .padding(10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
@@ -223,6 +306,14 @@ struct CinemaCompatibilityPlayer: View {
         }
         engine.refresh()
         sync()
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds.rounded()))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
     }
 
     private func sync() {

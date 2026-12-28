@@ -71,17 +71,16 @@ struct CinemaPlaybackContainer: View {
 
     @ViewBuilder private var playback: some View {
         #if canImport(VLCKit)
-        let supportsCompatibility = item.streamURL == nil || item.streamURL?.scheme?.lowercased() == "https"
         let format = item.url.pathExtension.lowercased()
-        if supportsCompatibility && (compatibilityRequested || item.compatibilityDecoder == true ||
-                                      ["mkv", "webm", "avi"].contains(format)) {
+        let needsVLC = ["mkv", "ts", "m2ts", "avi", "flv", "webm", "wmv", "mpg", "mpeg", "ogv"].contains(format)
+        if compatibilityRequested || item.compatibilityDecoder == true || needsVLC {
             CinemaCompatibilityPlayer(item: item, onFailure: recover,
                                       onLighterSource: lighterAction, onRelay: openRelay)
         } else {
-            CinemaPlayerView(item: item, onCompatibilityRequested: supportsCompatibility ? { position in
+            CinemaPlayerView(item: item, onCompatibilityRequested: { position in
                 item.resumePositionSeconds = item.sourceReference?.live == true ? 0 : position
                 compatibilityRequested = true
-            } : nil, onFailure: recover, onLighterSource: lighterAction, onRelay: openRelay)
+            }, onFailure: recover, onLighterSource: lighterAction, onRelay: openRelay)
         }
         #else
         CinemaPlayerView(item: item, onFailure: recover, onLighterSource: lighterAction, onRelay: openRelay)
@@ -97,8 +96,22 @@ struct CinemaPlaybackContainer: View {
     }
 
     private func recover(_ failure: CinemaPlaybackFailure, position: Double) -> Bool {
-        guard item.sourceReference?.live == true, failure.canRetry, !retried,
-              env.parkedConfirmed, !env.cinemaMotionDetected else { return false }
+        guard env.parkedConfirmed, !env.cinemaMotionDetected else { return false }
+        #if canImport(VLCKit)
+        if !compatibilityRequested && item.compatibilityDecoder != true {
+            switch failure {
+            case .unsupported, .transport, .unknown, .network:
+                compatibilityRequested = true
+                item.compatibilityDecoder = true
+                item.resumePositionSeconds = item.sourceReference?.live == true ? 0 : position
+                playerID = UUID()
+                return true
+            case .denied:
+                break
+            }
+        }
+        #endif
+        guard item.sourceReference?.live == true, failure.canRetry, !retried else { return false }
         retried = true
         item.resumePositionSeconds = 0
         playerID = UUID()

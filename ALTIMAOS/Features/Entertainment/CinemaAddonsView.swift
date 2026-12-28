@@ -502,12 +502,13 @@ struct AddonSourcesView: View {
         guard env.parkedConfirmed, !env.cinemaMotionDetected,
               let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) else { return }
         let embeddedSubtitle = row.stream.subtitles?.first(where: {
-            ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.secureURL != nil
-        })?.secureURL
+            ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.playbackURL != nil
+        })?.playbackURL
         if var item = LocalMediaItem.addonStream(url: url, title: title,
-                                                subtitle: subtitle?.secureURL ?? embeddedSubtitle,
+                                                subtitle: subtitle?.playbackURL ?? embeddedSubtitle,
                                                 lowBandwidth: lowBandwidth,
-                                                compatibilityDecoder: compatibility) {
+                                                compatibilityDecoder: compatibility,
+                                                requestHeaders: row.stream.requestHeaders) {
             item.sourceReference = reference
             if !live {
                 item.resumePositionSeconds = max(resumePosition,
@@ -523,40 +524,68 @@ struct AddonSourcesView: View {
     }
 
     private func sourceRow(_ row: ResultRow) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(row.stream.label.isEmpty ? row.addon : row.stream.label).font(.headline)
-            if !row.stream.label.isEmpty { Text(row.addon).font(.caption).foregroundStyle(.secondary) }
-            if row.stream.hasCustomHeaders {
-                Text(env.translated("هذا المصدر يحتاج ترويسات تشغيل خاصة.", "This source requires custom playback headers."))
-                    .font(.caption)
-            } else if let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) {
-                Button(env.translated("شغّل داخل ALTIMA", "Play in ALTIMA")) { playOriginal(row) }
-                #if canImport(VLCKit)
-                if url.scheme?.lowercased() == "https" {
-                    Button(env.translated("شغّل بمشغّل التوافق الداخلي", "Play with compatibility engine")) {
-                        playOriginal(row, compatibility: true)
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.stream.label.isEmpty ? row.addon : row.stream.label)
+                    .font(.headline)
+                    .lineLimit(2)
+                if row.stream.hasCustomHeaders {
+                    Text("Headers")
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.orange.opacity(0.22)))
+                        .foregroundStyle(.orange)
                 }
-                #endif
-                if url.scheme?.lowercased() == "http" {
-                    Button(env.translated("افتح في عارض Safari", "Open in Safari viewer")) {
-                        safariSource = url
-                        showSafari = true
+            }
+            if !row.stream.label.isEmpty {
+                Text(row.addon).font(.caption).foregroundStyle(.secondary)
+            }
+            if let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) {
+                HStack(spacing: 10) {
+                    Button {
+                        playOriginal(row)
+                    } label: {
+                        Label(env.translated("شغّل داخل ALTIMA", "Play in ALTIMA"), systemImage: "play.fill")
                     }
-                }
-                if let vlc = AddonAPI.vlcURL(for: url) {
-                    Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {
-                        guard env.parkedConfirmed, !env.cinemaMotionDetected else { return }
-                        openURL(vlc) { accepted in
-                            if !accepted {
-                                safariSource = url
-                                showSafari = true
+                    .buttonStyle(.borderedProminent)
+                    .tint(env.palette.accent)
+
+                    Menu {
+                        #if canImport(VLCKit)
+                        Button {
+                            playOriginal(row, compatibility: true)
+                        } label: {
+                            Label(env.translated("محرك التوافق الداخلي (VLCKit)", "Internal compatibility (VLCKit)"), systemImage: "sparkles.tv")
+                        }
+                        #endif
+                        Button {
+                            safariSource = url
+                            showSafari = true
+                        } label: {
+                            Label(env.translated("افتح في عارض Safari", "Open in Safari viewer"), systemImage: "safari")
+                        }
+                        if let vlc = AddonAPI.vlcURL(for: url) {
+                            Button {
+                                guard env.parkedConfirmed, !env.cinemaMotionDetected else { return }
+                                openURL(vlc) { accepted in
+                                    if !accepted {
+                                        safariSource = url
+                                        showSafari = true
+                                    }
+                                }
+                            } label: {
+                                Label(env.translated("افتح في تطبيق VLC الخارجي", "Open in external VLC"), systemImage: "arrow.up.forward.app")
                             }
                         }
+                    } label: {
+                        Label(env.translated("خيارات", "More"), systemImage: "ellipsis.circle")
                     }
+                    .buttonStyle(.bordered)
                 }
             } else if let raw = row.stream.externalUrl, let url = AddonAPI.webURL(raw, secure: true) {
                 Link(env.translated("فتح في المصدر", "Open at source"), destination: url)
+                    .buttonStyle(.bordered)
             } else if row.stream.infoHash != nil {
                 Text(env.translated("تورنت فقط · يحتاج وسيط بث", "Torrent only · Requires a streaming bridge"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -564,7 +593,7 @@ struct AddonSourcesView: View {
                 Text(env.translated("صيغة المصدر غير مدعومة", "Unsupported source type")).font(.caption)
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
     }
 
     @MainActor private func fetchSources() async {

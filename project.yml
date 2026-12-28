@@ -11,8 +11,13 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     ENABLE_BITCODE: NO
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "6"
+
+packages:
+  VideoLAN:
+    url: https://github.com/videolan/vlckit.git
+    revision: 55468e6a5363c9d168230e6301beeabc6a38dfdf
 
 targets:
   ALTIMAOS:
@@ -21,6 +26,9 @@ targets:
     sources:
       - path: ALTIMAOS
       - path: Shared
+    dependencies:
+      - package: VideoLAN
+        product: VLCKit
     scheme:
       testTargets:
         - ALTIMAOSTests
@@ -35,13 +43,16 @@ targets:
       path: ALTIMAOS/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA OS
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.5.0"
+        CFBundleVersion: "6"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: false
         UILaunchScreen:
           UIColorName: ""
         UIUserInterfaceStyle: Dark
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsArbitraryLoadsForMedia: true
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
@@ -94,8 +105,8 @@ targets:
       path: ALTIMALink/Configuration/Info.plist
       properties:
         CFBundleDisplayName: ALTIMA Link
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.5.0"
+        CFBundleVersion: "6"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: ""

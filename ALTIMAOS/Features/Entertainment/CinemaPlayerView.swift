@@ -71,7 +71,13 @@ public struct CinemaPlayerView: View {
         self.onLighterSource = onLighterSource
         self.onRelay = onRelay
         _currentItem = State(initialValue: item)
-        let playback = AVPlayerItem(url: item.url)
+        let asset: AVURLAsset
+        if let headers = item.requestHeaders, !headers.isEmpty {
+            asset = AVURLAsset(url: item.url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        } else {
+            asset = AVURLAsset(url: item.url)
+        }
+        let playback = AVPlayerItem(asset: asset)
         if item.lowBandwidth == true {
             playback.preferredPeakBitRate = 1_500_000
             playback.preferredMaximumResolution = CGSize(width: 854, height: 480)
@@ -230,7 +236,7 @@ public struct CinemaPlayerView: View {
             }
         }
         .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
-            if let onCompatibilityRequested, currentItem.streamURL == nil || currentItem.streamURL?.scheme?.lowercased() == "https" {
+            if let onCompatibilityRequested {
                 Button(env.translated("جرّب مشغّل التوافق الداخلي", "Try compatibility engine")) { onCompatibilityRequested(currentTime) }
             }
             if let onLighterSource {

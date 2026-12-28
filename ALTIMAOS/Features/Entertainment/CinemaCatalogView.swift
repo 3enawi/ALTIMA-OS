@@ -32,8 +32,20 @@ struct CinemaCatalogView: View {
                 Button { showingProviderCatalogs = true } label: {
                     Label(env.translated("كتالوجات الإضافات", "Add-on catalogs"), systemImage: "square.grid.2x2")
                 }
-                Button { editingKeys = true } label: {
-                    Label(env.translated("مفاتيح الخدمات", "API keys"), systemImage: "key")
+                if token.isEmpty {
+                    Button { editingKeys = true } label: {
+                        Label(env.translated("مفاتيح الخدمات", "API keys"), systemImage: "key")
+                    }
+                } else {
+                    Menu {
+                        Button { editingKeys = true } label: {
+                            Label(env.translated("تعديل مفاتيح الخدمات", "Edit API keys"), systemImage: "key")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .font(.title3)
+                    }
+                    .accessibilityLabel(env.translated("خيارات الكتالوج", "Catalog options"))
                 }
             }
 
