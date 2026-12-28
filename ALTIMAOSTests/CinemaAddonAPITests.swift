@@ -18,6 +18,13 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertFalse(manifest.supports("stream", type: "movie", id: "custom:123"))
     }
 
+    func testLiveCatalogsStaySeparateFromMoviesAndSeries() {
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "channels", name: nil).isLive)
+        XCTAssertTrue(AddonCatalog(type: "custom", id: "live", name: "Live Channels").isLive)
+        XCTAssertFalse(AddonCatalog(type: "series", id: "tv-series", name: "TV Series").isLive)
+        XCTAssertFalse(AddonCatalog(type: "movie", id: "latest", name: nil).isLive)
+    }
+
     func testVLCReceivesOriginalHTTPURLWithQueryIntact() throws {
         let value = "http://example.org:80/live/channel.m3u8?key=a%2Bb&quality=480"
         let original = try XCTUnwrap(URL(string: value))

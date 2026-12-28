@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Separate movies, series and live TV
+
+- Added dedicated cinema tabs for movies and series, live TV and add-on management. Added title search while typing and separate TMDB movie and series filters.
+
 ## Original source URLs and VLC fallback
 
 - Preserved original provider stream URLs, added list import, and offered Safari or VLC for compatible playback. Low-bandwidth playback can select an identified lighter source directly.

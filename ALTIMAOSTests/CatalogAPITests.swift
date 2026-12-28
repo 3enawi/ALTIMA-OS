@@ -22,6 +22,16 @@ final class CatalogAPITests: XCTestCase {
         XCTAssertEqual(page.totalPages, 2)
     }
 
+    func testFilteredSearchDecodesResultsWithoutMediaType() throws {
+        let json = """
+        {"page":1,"total_pages":1,"results":[{"id":42,"name":"Series"}]}
+        """
+        let decoder = JSONDecoder()
+        decoder.userInfo[try XCTUnwrap(CatalogMediaKind.fallbackKey)] = CatalogMediaKind.tv
+        let page = try decoder.decode(CatalogPage.self, from: Data(json.utf8))
+        XCTAssertEqual(page.titles.first?.id, "tv:42")
+    }
+
     func testDetailsDecodeIMDbIdentifierAndSeasonNumber() throws {
         let example = """
         {"external_ids":{"imdb_id":"tt1234567"},"seasons":[{"name":"Season 1","season_number":1}]}

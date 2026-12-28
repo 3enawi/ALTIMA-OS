@@ -7,8 +7,6 @@ struct CinemaAddonsView: View {
     @ObservedObject var store: CinemaAddonStore
     @AppStorage("cinema.lowBandwidth") private var lowBandwidth = true
     @State private var editor: Editor?
-    @State private var selectedCatalog: CatalogSelection?
-    @State private var pendingPlayback: LocalMediaItem?
     @State private var failedRemoval = false
     @State private var importing = false
     @State private var importStatus: String?
@@ -16,12 +14,6 @@ struct CinemaAddonsView: View {
     struct Editor: Identifiable {
         let id: UUID
         var url: String
-    }
-
-    private struct CatalogSelection: Identifiable {
-        let addon: CinemaAddon
-        let catalog: AddonCatalog
-        var id: String { addon.id.uuidString + catalog.type + catalog.id }
     }
 
     var body: some View {
@@ -73,15 +65,7 @@ struct CinemaAddonsView: View {
                                     .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
                             }
                         }
-                        ForEach(addon.manifest.catalogs ?? [], id: \.self) { catalog in
-                            Button {
-                                selectedCatalog = CatalogSelection(addon: addon, catalog: catalog)
-                            } label: {
-                                Label(catalog.name ?? catalog.id,
-                                      systemImage: ["tv", "channel", "iptv"].contains(catalog.type) ? "dot.radiowaves.left.and.right" : "film")
-                            }
-                            .buttonStyle(.borderless)
-                        }
+
                     }
                 }
             }
@@ -105,14 +89,6 @@ struct CinemaAddonsView: View {
         }
         .sheet(item: $editor) { editor in
             AddonEditorSheet(id: editor.id, input: editor.url, store: store)
-        }
-        .sheet(item: $selectedCatalog, onDismiss: {
-            if let pendingPlayback { env.playAddonItem(pendingPlayback) }
-            pendingPlayback = nil
-        }) { selection in
-            AddonCatalogSheet(addon: selection.addon, catalog: selection.catalog, store: store) {
-                pendingPlayback = $0
-            }
         }
         .alert(env.translated("تعذر حذف الإضافة", "Could not delete add-on"), isPresented: $failedRemoval) {
             Button(env.translated("حسناً", "OK"), role: .cancel) {}
@@ -200,6 +176,94 @@ private struct AddonEditorSheet: View {
     }
 }
 
+struct CinemaAddonCatalogsView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @ObservedObject var store: CinemaAddonStore
+    let live: Bool
+    let onPlay: ((LocalMediaItem) -> Void)?
+
+    init(store: CinemaAddonStore, live: Bool, onPlay: ((LocalMediaItem) -> Void)? = nil) {
+        self.store = store
+        self.live = live
+        self.onPlay = onPlay
+    }
+
+    @State private var selectedCatalog: CatalogSelection?
+    @State private var pendingPlayback: LocalMediaItem?
+    @State private var filter = ""
+
+    private struct CatalogSelection: Identifiable {
+        let addon: CinemaAddon
+        let catalog: AddonCatalog
+        var id: String { "\(addon.id.uuidString):\(catalog.type):\(catalog.id)" }
+    }
+
+    private var catalogs: [CatalogSelection] {
+        store.addons.flatMap { addon in
+            (addon.manifest.catalogs ?? []).filter { $0.isLive == live }.map {
+                CatalogSelection(addon: addon, catalog: $0)
+            }
+        }
+    }
+
+    var body: some View {
+        let available = catalogs
+        let term = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = available.filter {
+            term.isEmpty || ($0.catalog.name ?? $0.catalog.id).localizedCaseInsensitiveContains(term)
+                || $0.addon.manifest.name.localizedCaseInsensitiveContains(term)
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text(live ? env.translated("اللايف", "Live TV") : env.translated("كتالوجات الأفلام والمسلسلات", "Movie and series catalogs"))
+                .font(.title2.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if available.isEmpty {
+                ContentUnavailableView {
+                    Label(live ? env.translated("ما في كتالوج قنوات مباشرة", "No live channel catalogs")
+                          : env.translated("ما في كتالوجات أفلام أو مسلسلات", "No movie or series catalogs"),
+                          systemImage: "rectangle.stack")
+                } description: {
+                    Text(env.translated("بعد ما تضيف المصدر وتتحدث بياناته، يظهر الكتالوج إذا الإضافة بتوفّره.",
+                                        "Catalogs appear after you add a source and its manifest advertises them."))
+                } actions: {
+                    if live {
+                        Button(env.translated("إدارة الإضافات", "Manage add-ons")) { env.preferredCinemaTab = 5 }
+                    }
+                }
+            } else {
+                TextField(env.translated("ابحث باسم الكتالوج أو الإضافة", "Find a catalog or add-on"), text: $filter)
+                    .textFieldStyle(.roundedBorder)
+                List {
+                    if visible.isEmpty {
+                        Text(env.translated("ما في كتالوج يطابق البحث.", "No catalogs match."))
+                    }
+                    ForEach(visible) { entry in
+                        Button {
+                            selectedCatalog = entry
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.catalog.name ?? entry.catalog.id)
+                                Text(entry.addon.manifest.name).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .sheet(item: $selectedCatalog, onDismiss: {
+            guard let item = pendingPlayback else { return }
+            pendingPlayback = nil
+            if let onPlay { onPlay(item) } else { env.playAddonItem(item) }
+        }) { entry in
+            AddonCatalogSheet(addon: entry.addon, catalog: entry.catalog, store: store) {
+                pendingPlayback = $0
+            }
+        }
+    }
+}
+
 private struct AddonCatalogSheet: View {
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -242,7 +306,9 @@ private struct AddonCatalogSheet: View {
                 }
             }
             .navigationTitle(catalog.name ?? catalog.id)
-            .searchable(text: $search)
+            .searchable(text: $search, prompt: Text(catalog.isLive
+                        ? env.translated("ابحث عن قناة", "Find a channel")
+                        : env.translated("ابحث داخل الكتالوج", "Search this catalog")))
             .toolbar { Button(env.translated("تم", "Done")) { dismiss() } }
             .task {
                 defer { loading = false }

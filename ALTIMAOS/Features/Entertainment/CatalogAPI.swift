@@ -1,6 +1,7 @@
 import Foundation
 
 enum CatalogMediaKind: String, Hashable, Codable {
+    static let fallbackKey = CodingUserInfoKey(rawValue: "catalogMediaType")
     case movie
     case tv
 }
@@ -33,7 +34,13 @@ struct CatalogTitle: Decodable, Identifiable, Hashable {
         if try values.decodeIfPresent(Bool.self, forKey: .adult) == true {
             throw CatalogAPI.Failure.unavailable
         }
-        mediaType = try values.decode(CatalogMediaKind.self, forKey: .mediaType)
+        if let kind = try values.decodeIfPresent(CatalogMediaKind.self, forKey: .mediaType) {
+            mediaType = kind
+        } else if let key = CatalogMediaKind.fallbackKey, let kind = decoder.userInfo[key] as? CatalogMediaKind {
+            mediaType = kind
+        } else {
+            throw CatalogAPI.Failure.unavailable
+        }
         if let title = try values.decodeIfPresent(String.self, forKey: .title) {
             name = title
         } else {
@@ -140,8 +147,9 @@ struct CatalogAPI {
 
     private static let session = URLSession(configuration: .ephemeral)
 
-    func titles(query: String, page: Int) async throws -> CatalogPage {
-        let path = query.isEmpty ? "/3/trending/all/week" : "/3/search/multi"
+    func titles(query: String, page: Int, kind: CatalogMediaKind? = nil) async throws -> CatalogPage {
+        let path = query.isEmpty ? "/3/trending/\(kind?.rawValue ?? "all")/week"
+            : "/3/search/\(kind?.rawValue ?? "multi")"
         var options = [URLQueryItem(name: "page", value: String(page))]
         if !query.isEmpty {
             options += [
@@ -149,7 +157,7 @@ struct CatalogAPI {
                 URLQueryItem(name: "include_adult", value: "false")
             ]
         }
-        return try await tmdb(path, options: options)
+        return try await tmdb(path, options: options, fallbackKind: kind)
     }
 
     func details(for title: CatalogTitle) async throws -> CatalogDetails {
@@ -174,12 +182,13 @@ struct CatalogAPI {
         return rating
     }
 
-    private func tmdb<Value: Decodable>(_ path: String, options: [URLQueryItem] = []) async throws -> Value {
+    private func tmdb<Value: Decodable>(_ path: String, options: [URLQueryItem] = [],
+                                        fallbackKind: CatalogMediaKind? = nil) async throws -> Value {
         guard !token.isEmpty else { throw Failure.invalidCredentials }
         var request = try request(host: "api.themoviedb.org", path: path,
                                   options: options + [URLQueryItem(name: "language", value: language)])
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        return try await decode(request)
+        return try await decode(request, fallbackKind: fallbackKind)
     }
 
     private func request(host: String, path: String, options: [URLQueryItem]) throws -> URLRequest {
@@ -194,11 +203,15 @@ struct CatalogAPI {
         return request
     }
 
-    private func decode<Value: Decodable>(_ request: URLRequest) async throws -> Value {
+    private func decode<Value: Decodable>(_ request: URLRequest,
+                                           fallbackKind: CatalogMediaKind? = nil) async throws -> Value {
         let (data, response) = try await Self.session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw Failure.unavailable }
         switch response.statusCode {
-        case 200..<300: return try JSONDecoder().decode(Value.self, from: data)
+        case 200..<300:
+            let decoder = JSONDecoder()
+            if let key = CatalogMediaKind.fallbackKey, let fallbackKind { decoder.userInfo[key] = fallbackKind }
+            return try decoder.decode(Value.self, from: data)
         case 401, 403: throw Failure.invalidCredentials
         case 429: throw Failure.rateLimited
         default: throw Failure.unavailable

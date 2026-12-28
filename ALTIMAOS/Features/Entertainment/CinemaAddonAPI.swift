@@ -48,6 +48,16 @@ struct AddonCatalog: Codable, Hashable {
     let type: String
     let id: String
     let name: String?
+
+    var isLive: Bool {
+        let type = type.lowercased()
+        if ["tv", "tv_channel", "channel", "channels", "iptv", "live", "livetv", "live_tv"].contains(type) {
+            return true
+        }
+        let label = (name ?? "").lowercased()
+        return label.contains("live tv") || label.contains("live channels")
+            || label.contains("بث مباشر") || label.contains("قنوات مباشرة")
+    }
 }
 
 struct AddonCatalogTitle: Decodable, Identifiable {

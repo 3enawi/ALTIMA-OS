@@ -6,6 +6,8 @@ struct CinemaCatalogView: View {
     @State private var omdbKey = KeychainHelper.read(account: CatalogAPI.omdbAccount) ?? ""
     @State private var editingKeys = false
     @State private var searchText = ""
+    @State private var mediaFilter: CatalogMediaKind?
+    @State private var showingProviderCatalogs = false
     @State private var query = ""
     @State private var entries: [CatalogTitle] = []
     @State private var lastPage = 0
@@ -22,10 +24,13 @@ struct CinemaCatalogView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(env.translated("استكشف", "Discover"))
+                Text(env.translated("أفلام ومسلسلات", "Movies & series"))
                     .font(.title2.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                Button { showingProviderCatalogs = true } label: {
+                    Label(env.translated("كتالوجات الإضافات", "Add-on catalogs"), systemImage: "square.grid.2x2")
+                }
                 Button { editingKeys = true } label: {
                     Label(env.translated("مفاتيح الخدمات", "API keys"), systemImage: "key")
                 }
@@ -42,6 +47,12 @@ struct CinemaCatalogView: View {
                 }
             } else {
                 searchBar
+                Picker(env.translated("نوع المحتوى", "Media type"), selection: $mediaFilter) {
+                    Text(env.translated("الكل", "All")).tag(nil as CatalogMediaKind?)
+                    Text(env.translated("أفلام", "Movies")).tag(Optional(CatalogMediaKind.movie))
+                    Text(env.translated("مسلسلات", "Series")).tag(Optional(CatalogMediaKind.tv))
+                }
+                .pickerStyle(.segmented)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if !entries.isEmpty {
@@ -91,13 +102,32 @@ struct CinemaCatalogView: View {
                 }
             }
         }
-        .task(id: RequestKey(query: query, language: languageCode, refresh: refresh)) {
+        .task(id: searchText) {
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if query != term { query = term }
+        }
+        .task(id: RequestKey(query: query, language: languageCode, refresh: refresh, kind: mediaFilter)) {
             entries = []
             lastPage = 0
             totalPages = 0
             error = nil
             if !token.isEmpty { await loadPage(1, reset: true) }
             else { activeLoad = nil; loading = false }
+        }
+        .sheet(isPresented: $showingProviderCatalogs, onDismiss: {
+            if let pendingPlayback { env.playAddonItem(pendingPlayback) }
+            pendingPlayback = nil
+        }) {
+            NavigationStack {
+                CinemaAddonCatalogsView(store: env.cinemaAddons, live: false) { item in
+                    pendingPlayback = item
+                    showingProviderCatalogs = false
+                }
+                .toolbar {
+                    Button(env.translated("تم", "Done")) { showingProviderCatalogs = false }
+                }
+            }
         }
         .sheet(isPresented: $editingKeys) {
             CatalogCredentialsSheet(token: token, omdbKey: omdbKey) { token, key in
@@ -118,11 +148,12 @@ struct CinemaCatalogView: View {
         let query: String
         let language: String
         let refresh: Int
+        let kind: CatalogMediaKind?
     }
 
     private var searchBar: some View {
         HStack {
-            TextField(env.translated("ابحث عن فيلم أو مسلسل", "Search movies or series"), text: $searchText)
+            TextField(env.translated("ابحث بكلمة أو باسم الفيلم أو المسلسل", "Enter a keyword or title"), text: $searchText)
                 .textFieldStyle(.roundedBorder)
                 .submitLabel(.search)
                 .onSubmit { submitSearch() }
@@ -169,6 +200,7 @@ struct CinemaCatalogView: View {
         let loadID = UUID()
         activeLoad = loadID
         let search = query
+        let kind = mediaFilter
         error = nil
         loading = true
         defer {
@@ -176,7 +208,7 @@ struct CinemaCatalogView: View {
         }
 
         do {
-            let response = try await api.titles(query: search, page: page)
+            let response = try await api.titles(query: search, page: page, kind: kind)
             guard !Task.isCancelled, activeLoad == loadID else { return }
             var known = Set(entries.map(\.id))
             entries += response.titles.filter { known.insert($0.id).inserted }

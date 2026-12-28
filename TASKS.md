@@ -1,5 +1,10 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Cinema navigation and search
+
+- [x] Separate live catalogs and on-demand browsing, with filtered title search.
+- [ ] Verify provider search and channel lists on the iPad.
+
 ## Original URL playback follow-up
 
 - [x] Implement private list import, unchanged playback URLs, and a low-bandwidth play action.

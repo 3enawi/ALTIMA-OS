@@ -1,5 +1,9 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Cinema browsing tabs
+
+Movies & series includes TMDB title search, movie and series filters, and compatible on-demand catalogs from installed add-ons. Live TV shows advertised channel catalogs and supports searching the loaded channel list. Use Add-ons to manage manifest links.
+
 ## Playback using original links
 
 Add-ons & live accepts a plain-text HTTPS manifest list from Files. Registration saves each link before checking its manifest. The source list passes HTTPS URLs to ALTIMA and opens HTTP URLs unchanged in a Safari viewer. VLC handoff embeds the original URL as an encoded argument and leaves its scheme, port, path and query intact. Third-party playback uses that player's controls. Low-bandwidth mode excludes flagged heavy streams from its suggested play action and continues to request an adaptive limit inside ALTIMA.
