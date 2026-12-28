@@ -450,20 +450,16 @@ struct AddonSourcesView: View {
         }
     }
 
-    private func playOriginal(_ row: ResultRow) {
+    private func playOriginal(_ row: ResultRow, compatibility: Bool = false) {
         guard env.parkedConfirmed, !env.cinemaMotionDetected,
               let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) else { return }
-        if url.scheme?.lowercased() == "http" {
-            safariSource = url
-            showSafari = true
-            return
-        }
         let embeddedSubtitle = row.stream.subtitles?.first(where: {
             ["ar", "ara"].contains($0.lang?.lowercased() ?? "") && $0.secureURL != nil
         })?.secureURL
         if let item = LocalMediaItem.addonStream(url: url, title: title,
                                                 subtitle: subtitle?.secureURL ?? embeddedSubtitle,
-                                                lowBandwidth: lowBandwidth) {
+                                                lowBandwidth: lowBandwidth,
+                                                compatibilityDecoder: compatibility) {
             onPlay(item)
         }
     }
@@ -476,10 +472,19 @@ struct AddonSourcesView: View {
                 Text(env.translated("هذا المصدر يحتاج ترويسات تشغيل خاصة.", "This source requires custom playback headers."))
                     .font(.caption)
             } else if let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) {
-                Button(url.scheme?.lowercased() == "http"
-                       ? env.translated("افتح في عارض Safari", "Open in Safari viewer")
-                       : env.translated("تشغيل على الآيباد", "Play on iPad")) {
-                    playOriginal(row)
+                Button(env.translated("شغّل داخل ALTIMA", "Play in ALTIMA")) { playOriginal(row) }
+                #if canImport(VLCKit)
+                if url.scheme?.lowercased() == "https" {
+                    Button(env.translated("شغّل بمشغّل التوافق الداخلي", "Play with compatibility engine")) {
+                        playOriginal(row, compatibility: true)
+                    }
+                }
+                #endif
+                if url.scheme?.lowercased() == "http" {
+                    Button(env.translated("افتح في عارض Safari", "Open in Safari viewer")) {
+                        safariSource = url
+                        showSafari = true
+                    }
                 }
                 if let vlc = AddonAPI.vlcURL(for: url) {
                     Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {

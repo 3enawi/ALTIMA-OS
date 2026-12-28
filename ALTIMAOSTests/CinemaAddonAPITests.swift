@@ -25,6 +25,23 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertFalse(AddonCatalog(type: "movie", id: "latest", name: nil).isLive)
     }
 
+    func testNativePlaybackKeepsTheOriginalHTTPURL() throws {
+        let original = "http://example.org:8080/live/test.m3u8?signature=a%2Bb&quality=360"
+        let url = try XCTUnwrap(URL(string: original))
+        let item = try XCTUnwrap(LocalMediaItem.addonStream(url: url, title: "Public test pattern",
+                                                            subtitle: nil, lowBandwidth: true))
+        XCTAssertEqual(item.url.absoluteString, original)
+        XCTAssertEqual(item.lowBandwidth, true)
+    }
+
+    func testExplicitCompatibilitySelectionAcceptsHTTPS() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/sample.mkv"))
+        let item = LocalMediaItem.addonStream(url: url, title: "Sample", subtitle: nil, lowBandwidth: false,
+                                             compatibilityDecoder: true)
+        XCTAssertEqual(item?.compatibilityDecoder, true)
+        XCTAssertEqual(item?.url, url)
+    }
+
     func testVLCReceivesOriginalHTTPURLWithQueryIntact() throws {
         let value = "http://example.org:80/live/channel.m3u8?key=a%2Bb&quality=480"
         let original = try XCTUnwrap(URL(string: value))

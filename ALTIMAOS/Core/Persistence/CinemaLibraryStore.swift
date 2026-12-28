@@ -21,14 +21,17 @@ public struct LocalMediaItem: Identifiable, Equatable, Codable {
     public var streamURL: URL?
     public var remoteSubtitleURL: URL?
     public var lowBandwidth: Bool?
+    var compatibilityDecoder: Bool?
 
-    static func addonStream(url: URL, title: String, subtitle: URL?, lowBandwidth: Bool) -> LocalMediaItem? {
-        guard url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+    static func addonStream(url: URL, title: String, subtitle: URL?, lowBandwidth: Bool,
+                            compatibilityDecoder: Bool = false) -> LocalMediaItem? {
+        guard let url = AddonAPI.webURL(url.absoluteString, secure: compatibilityDecoder) else { return nil }
         return LocalMediaItem(id: UUID().uuidString, filename: "", displayTitle: title,
                               seriesName: "", isSeries: false, season: nil, episode: nil,
                               kind: .video, fileSizeBytes: 0, subtitleFilename: nil,
                               resumePositionSeconds: 0, streamURL: url,
-                              remoteSubtitleURL: subtitle, lowBandwidth: lowBandwidth)
+                              remoteSubtitleURL: subtitle, lowBandwidth: lowBandwidth,
+                              compatibilityDecoder: compatibilityDecoder)
     }
 
     public static func stream(url: URL, title: String) -> LocalMediaItem? {
@@ -175,7 +178,11 @@ public final class CinemaLibraryStore: ObservableObject {
 
     public var lastWatchedFilename: String? { UserDefaults.standard.string(forKey: "altima.cinema.lastWatched") }
     private var resumePositions: [String: Double] = [:]
+    #if canImport(VLCKit)
+    private let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "mkv", "avi", "webm"]
+    #else
     private let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
+    #endif
     private let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "flac"]
     private let subtitleExtensions: Set<String> = ["srt", "vtt"]
     private let logger: DiagnosticLogger

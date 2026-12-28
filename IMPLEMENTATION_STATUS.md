@@ -1,5 +1,11 @@
 # IMPLEMENTATION_STATUS.md — Honest Feature Status
 
+## Native HTTP and optional VideoLAN
+
+Play in ALTIMA passes the original HTTP or HTTPS stream URL to AVPlayer. ATS defaults apply. The optional compatibility build uses VideoLAN’s pinned Swift package for supported local and HTTPS formats and exposes playback, seek, volume and supported video controls to ALTIMA Link. No unsigned compatibility variant is automatically published.
+
+On macOS, use XcodeGen with project.vlc.yml or select compatibility_player in the manual CI workflow, then test MKV and playback commands on iPad. Check the upstream license before public binary distribution. Windows verification used silent H.264 HLS and MKV test patterns served over local HTTP, and the configured Pengu manifest returned HTTP 403 from the workstation. Neither establishes iPad playback support.
+
 ## Cinema browsing tabs
 
 Movies & series includes TMDB title search, movie and series filters, and compatible on-demand catalogs from installed add-ons. Live TV shows advertised channel catalogs and supports searching the loaded channel list. Use Add-ons to manage manifest links.

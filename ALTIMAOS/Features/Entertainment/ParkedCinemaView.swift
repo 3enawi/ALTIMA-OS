@@ -58,7 +58,7 @@ public struct ParkedCinemaView: View {
             .padding(env.inAppBrowser.isExpandedFullScreen && env.preferredCinemaTab == 0 ? 0 : 16)
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie, .audio, .plainText],
+                allowedContentTypes: importTypes,
                 allowsMultipleSelection: true
             ) { result in
                 if case let .success(urls) = result {
@@ -69,6 +69,15 @@ public struct ParkedCinemaView: View {
                 addShortcutSheet(palette: palette)
             }
         }
+    }
+
+    private var importTypes: [UTType] {
+        let types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie, .audio, .plainText]
+        #if canImport(VLCKit)
+        return types + ["mkv", "avi", "webm"].compactMap { UTType(filenameExtension: $0, conformingTo: .movie) }
+        #else
+        return types
+        #endif
     }
 
     private func parkedSafetyGate(palette: AltimaPalette, l10n: L10n) -> some View {

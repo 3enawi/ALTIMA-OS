@@ -7,6 +7,11 @@ on:
     branches: [ main ]
   workflow_dispatch:
     inputs:
+      compatibility_player:
+        description: "Include the optional VideoLAN playback engine"
+        type: boolean
+        required: false
+        default: false
       runner:
         description: "macOS GitHub runner image"
         required: false
@@ -40,7 +45,14 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        env:
+          COMPATIBILITY_PLAYER: ${{ inputs.compatibility_player }}
+        run: |
+          if [ "$COMPATIBILITY_PLAYER" = "true" ]; then
+            xcodegen generate --spec project.vlc.yml
+          else
+            xcodegen generate
+          fi
 
       - name: Run Unit Tests on Auto-Detected iPad Simulator
         run: |
@@ -164,7 +176,7 @@ jobs:
           path: ALTIMALink-iPhone-Unsigned.ipa
 
       - name: Publish GitHub Release & Update SideStore source.json
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && inputs.compatibility_player != true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

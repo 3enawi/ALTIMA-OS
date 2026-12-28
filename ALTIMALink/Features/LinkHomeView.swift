@@ -268,7 +268,7 @@ public struct LinkHomeView: View {
                 }
 
                 RemoteTouchpad(
-                    enabled: client.connectedHostName != nil && (client.lastStatus?.duration ?? 0) > 0,
+                    enabled: client.connectedHostName != nil && ((client.lastStatus?.duration ?? 0) > 0 || client.lastStatus?.videoRate != nil),
                     canFillVideo: client.lastStatus?.videoFillsScreen != nil,
                     isPlaying: client.lastStatus?.isPlaying == true,
                     onTogglePlayback: { sendCmd(.playPause) },

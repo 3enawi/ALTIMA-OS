@@ -1,5 +1,9 @@
 # CHANGELOG.md
 
+## Native playback and compatibility build
+
+- Added original HTTP URL playback through AVPlayer and an optional VideoLAN engine for additional local and HTTPS formats. Both route companion playback commands through ALTIMA.
+
 ## Separate movies, series and live TV
 
 - Added dedicated cinema tabs for movies and series, live TV and add-on management. Added title search while typing and separate TMDB movie and series filters.

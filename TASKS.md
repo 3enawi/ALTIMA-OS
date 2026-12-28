@@ -1,5 +1,11 @@
 # TASKS.md — ALTIMA OS Roadmap & Checklist
 
+## Playback compatibility verification
+
+- [x] Route original HTTP URLs to the native player and implement the optional internal VideoLAN variant.
+- [ ] Build and sign both variants on macOS, and verify HTTP, local MKV and the companion remote on iPad.
+- [ ] Verify configured Pengu access on the iPad. Its manifest returned 403 from the workstation.
+
 ## Cinema navigation and search
 
 - [x] Separate live catalogs and on-demand browsing, with filtered title search.

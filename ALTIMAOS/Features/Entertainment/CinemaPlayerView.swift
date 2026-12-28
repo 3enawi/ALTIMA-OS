@@ -32,13 +32,14 @@ public struct CinemaPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
+    private let onCompatibilityRequested: (() -> Void)?
     @State private var currentItem: LocalMediaItem
     @State private var player: AVPlayer
     @State private var timeObserver: Any?
     @State private var playbackFailed = false
     @State private var isPlaying = true
     @State private var currentTime: Double = 0
-    @State private var duration: Double = 1
+    @State private var duration: Double = 0
     @State private var showControls = true
     @State private var touchLocked = false
     @State private var smartFill = false
@@ -56,7 +57,8 @@ public struct CinemaPlayerView: View {
     @State private var sleepMinutesRemaining: Int = 0
     @State private var autoNextCountdown: Int?
 
-    public init(item: LocalMediaItem) {
+    public init(item: LocalMediaItem, onCompatibilityRequested: (() -> Void)? = nil) {
+        self.onCompatibilityRequested = onCompatibilityRequested
         _currentItem = State(initialValue: item)
         let playback = AVPlayerItem(url: item.url)
         if item.lowBandwidth == true {
@@ -203,6 +205,9 @@ public struct CinemaPlayerView: View {
             }
         }
         .alert(env.translated("تعذّر تشغيل الفيديو", "Video could not play"), isPresented: $playbackFailed) {
+            if let onCompatibilityRequested, currentItem.streamURL == nil || currentItem.streamURL?.scheme?.lowercased() == "https" {
+                Button(env.translated("جرّب مشغّل التوافق الداخلي", "Try compatibility engine")) { onCompatibilityRequested() }
+            }
             if let original = currentItem.streamURL, let vlc = AddonAPI.vlcURL(for: original) {
                 Button(env.translated("افتح نفس الرابط في VLC", "Open original URL in VLC")) {
                     guard env.parkedConfirmed, !env.cinemaMotionDetected else { return }
@@ -215,7 +220,8 @@ public struct CinemaPlayerView: View {
         } message: {
             Text(currentItem.streamURL == nil
                  ? env.translated("تحقق من الملف.", "Check the file.")
-                 : env.translated("جرّب مصدراً آمناً آخر أو جودة أقل.", "Try another secure source or a lower quality."))
+                 : env.translated("قد يرفض iPadOS اتصال HTTP أو تكون صيغة البث غير مدعومة. جرّب مصدراً آخر.",
+                                  "iPadOS may block HTTP, or the video format may be unsupported. Try another source."))
         }
         .onDisappear {
             env.library.saveResumePosition(for: currentItem.filename, seconds: currentTime)
@@ -399,7 +405,8 @@ public struct CinemaPlayerView: View {
     }
 
     private func seek(by seconds: Double) {
-        let target = min(max(0, currentTime + seconds), max(1, duration))
+        guard duration > 0 else { return }
+        let target = min(max(0, currentTime + seconds), duration)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         currentTime = target
     }
@@ -422,6 +429,7 @@ public struct CinemaPlayerView: View {
         player = AVPlayer(url: next.url)
         player.volume = previousVolume
         currentTime = 0
+        duration = 0
         cues = []
         attachPlayer()
     }

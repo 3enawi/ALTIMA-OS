@@ -132,7 +132,7 @@ public struct AppCoordinatorView: View {
         }
         .preferredColorScheme(palette.isDark ? .dark : .light)
         .fullScreenCover(item: $env.activeVideoItem) { item in
-            CinemaPlayerView(item: item)
+            CinemaPlaybackContainer(item: item)
                 .environmentObject(env)
         }
         .fullScreenCover(isPresented: $env.showFullScreenHUD) {
