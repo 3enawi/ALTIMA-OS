@@ -166,7 +166,12 @@ enum AddonAPI {
     private static let session = URLSession(configuration: .ephemeral)
 
     static func manifestURL(_ input: String) -> URL? {
-        guard let parts = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let bomAndZeroWidth = CharacterSet(charactersIn: "\u{FEFF}\u{200B}\u{200C}\u{200D}")
+        let cleaned = input
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: bomAndZeroWidth)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: cleaned) else { return nil }
         guard parts.scheme?.lowercased() == "https", parts.url?.lastPathComponent == "manifest.json",
               parts.host?.isEmpty == false, parts.user == nil, parts.password == nil, parts.fragment == nil else { return nil }
         return parts.url
@@ -368,5 +373,55 @@ final class CinemaAddonStore: ObservableObject {
               KeychainHelper.save(next.isEmpty ? "" : value, account: Self.account) else { return false }
         addons = next
         return true
+    }
+}
+
+struct CinemaSetupBundle: Codable, Equatable {
+    var tmdbToken: String?
+    var omdbKey: String?
+    var addons: [String]?
+    var lowBandwidth: Bool?
+}
+
+enum CinemaSetupImporter {
+    static func stripBOM(from data: Data) -> Data {
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            return Data(data.dropFirst(3))
+        }
+        return data
+    }
+
+    static func sanitizedAddons(from bundle: CinemaSetupBundle) -> [URL] {
+        var seen = Set<String>()
+        return (bundle.addons ?? [])
+            .compactMap { AddonAPI.manifestURL($0) }
+            .filter { seen.insert($0.absoluteString).inserted }
+    }
+
+    static func parse(data: Data) -> CinemaSetupBundle? {
+        let cleaned = stripBOM(from: data)
+        guard !cleaned.isEmpty else { return nil }
+
+        if let decoded = try? JSONDecoder().decode(CinemaSetupBundle.self, from: cleaned) {
+            let hasTMDB = !(decoded.tmdbToken?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let hasOMDb = !(decoded.omdbKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let validAddons = sanitizedAddons(from: decoded)
+            if hasTMDB || hasOMDb || !validAddons.isEmpty {
+                return CinemaSetupBundle(
+                    tmdbToken: hasTMDB ? decoded.tmdbToken?.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                    omdbKey: hasOMDb ? decoded.omdbKey?.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+                    addons: validAddons.isEmpty ? nil : validAddons.map(\.absoluteString),
+                    lowBandwidth: decoded.lowBandwidth
+                )
+            }
+            return nil
+        }
+
+        guard let text = String(data: cleaned, encoding: .utf8) else { return nil }
+        let urls = AddonAPI.manifestList(text)
+        var seen = Set<String>()
+        let unique = urls.filter { seen.insert($0.absoluteString).inserted }
+        guard !unique.isEmpty else { return nil }
+        return CinemaSetupBundle(tmdbToken: nil, omdbKey: nil, addons: unique.map(\.absoluteString), lowBandwidth: nil)
     }
 }

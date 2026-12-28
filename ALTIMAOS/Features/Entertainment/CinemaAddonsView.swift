@@ -1,5 +1,6 @@
 import SwiftUI
 import SafariServices
+import UIKit
 import UniformTypeIdentifiers
 
 struct CinemaAddonsView: View {
@@ -9,6 +10,7 @@ struct CinemaAddonsView: View {
     @State private var editor: Editor?
     @State private var failedRemoval = false
     @State private var importing = false
+    @State private var pastingBulk = false
     @State private var importStatus: String?
 
     struct Editor: Identifiable {
@@ -35,7 +37,10 @@ struct CinemaAddonsView: View {
                 }
 
                 Button { importing = true } label: {
-                    Label(env.translated("استورد قائمة روابط", "Import URL list"), systemImage: "square.and.arrow.down")
+                    Label(env.translated("استيراد التجهيز الكامل (JSON أو قائمة روابط)", "Import Setup File (JSON or URL List)"), systemImage: "square.and.arrow.down")
+                }
+                Button { pastingBulk = true } label: {
+                    Label(env.translated("لصق مجموعة روابط أو ملف JSON", "Paste URLs or Setup JSON"), systemImage: "doc.on.clipboard")
                 }
                 if let importStatus { Text(importStatus).font(.footnote).foregroundStyle(.secondary) }
 
@@ -82,28 +87,50 @@ struct CinemaAddonsView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .text, .utf8PlainText, .data]) { result in
             guard case let .success(url) = result else { return }
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 128_000,
-                  let data = try? String(contentsOf: url, encoding: .utf8),
-                  let added = store.addManifestURLs(AddonAPI.manifestList(data)) else {
-                importStatus = env.translated("تعذّر استيراد الملف.", "Could not import the file.")
+            guard let rawData = try? Data(contentsOf: url), rawData.count <= 512_000 else {
+                importStatus = env.translated("تعذّر فتح الملف من تطبيق Files.", "Could not read file from Files.")
                 return
             }
-            guard !added.isEmpty else {
-                importStatus = env.translated("ما في روابط HTTPS جديدة في الملف.", "The file has no new HTTPS manifest links.")
-                return
+            applyImportedData(rawData)
+        }
+        .sheet(isPresented: $pastingBulk) {
+            BulkSetupPasteSheet { rawData in
+                applyImportedData(rawData)
             }
-            importStatus = env.translated("انحفظت الروابط. جاري التحقق…", "Links saved. Checking manifests…")
-            Task { await refreshManifests(added) }
         }
         .sheet(item: $editor) { editor in
             AddonEditorSheet(id: editor.id, input: editor.url, store: store)
         }
         .alert(env.translated("تعذر حذف الإضافة", "Could not delete add-on"), isPresented: $failedRemoval) {
             Button(env.translated("حسناً", "OK"), role: .cancel) {}
+        }
+    }
+
+    @MainActor private func applyImportedData(_ rawData: Data) {
+        guard let bundle = CinemaSetupImporter.parse(data: rawData) else {
+            importStatus = env.translated(
+                "ما لقينا روابط HTTPS/manifest.json صالحة أو بيانات تجهيز JSON.",
+                "No valid HTTPS manifest.json URLs or setup JSON found."
+            )
+            return
+        }
+        let outcome = env.applyCinemaSetup(bundle)
+        var parts: [String] = []
+        if outcome.savedTMDB { parts.append("TMDB") }
+        if outcome.savedOMDb { parts.append("OMDb") }
+        let addonCount = bundle.addons?.count ?? 0
+        if addonCount > 0 { parts.append("\(addonCount) " + env.translated("إضافات", "add-ons")) }
+        let summary = parts.isEmpty ? env.translated("محدث مسبقاً", "Already up to date") : parts.joined(separator: " + ")
+        if !outcome.addonsToRefresh.isEmpty {
+            importStatus = env.translated("تم تجهيز \(summary) · جاري تحديث ملفات التعريف…",
+                                          "Imported \(summary) · Refreshing manifests…")
+            Task { await refreshManifests(outcome.addonsToRefresh) }
+        } else {
+            importStatus = env.translated("تم تجهيز \(summary) بنجاح.", "Successfully imported \(summary).")
         }
     }
 
@@ -125,6 +152,61 @@ struct CinemaAddonsView: View {
                                       "Manifests reachable \(confirmed) of \(records.count) · Links saved")
     }
 
+}
+
+private struct BulkSetupPasteSheet: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    let onImport: (Data) -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(env.translated(
+                    "ألصق محتوى ALTIMA-setup.json بالكامل أو الصق عدة روابط manifest.json (رابط بكل سطر).",
+                    "Paste your ALTIMA-setup.json contents or paste multiple manifest.json URLs (one per line)."
+                ))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+                Button {
+                    if let clip = UIPasteboard.general.string {
+                        text = clip
+                    }
+                } label: {
+                    Label(env.translated("لصق من الحافظة", "Paste from Clipboard"), systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+
+                TextEditor(text: $text)
+                    .font(.system(.caption, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(8)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1)
+                    )
+            }
+            .padding()
+            .navigationTitle(env.translated("استيراد دفعة واحدة", "Bulk Import"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(env.translated("إلغاء", "Cancel")) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(env.translated("حفظ وتجهيز الكل", "Import All")) {
+                        if let data = text.data(using: .utf8) {
+                            onImport(data)
+                        }
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
 }
 
 private struct AddonEditorSheet: View {

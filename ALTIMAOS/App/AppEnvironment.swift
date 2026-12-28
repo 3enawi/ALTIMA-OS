@@ -58,8 +58,33 @@ public final class AppEnvironment: ObservableObject {
     @Published public var showFullScreenHUD: Bool = false
     @Published public var activeSection: AppSection = .home
     @Published public var preferredCinemaTab: Int = 2
+    @Published public var catalogCredentialsVersion: Int = 0
     let cinemaAddons = CinemaAddonStore()
     let cinemaWatch = CinemaWatchStore()
+
+    func applyCinemaSetup(_ bundle: CinemaSetupBundle) -> (savedTMDB: Bool, savedOMDb: Bool, addonsToRefresh: [CinemaAddon]) {
+        var savedTMDB = false
+        var savedOMDb = false
+        if let rawToken = bundle.tmdbToken?.trimmingCharacters(in: .whitespacesAndNewlines), !rawToken.isEmpty {
+            savedTMDB = KeychainHelper.save(rawToken, account: CatalogAPI.tmdbAccount)
+        }
+        if let rawKey = bundle.omdbKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty {
+            savedOMDb = KeychainHelper.save(rawKey, account: CatalogAPI.omdbAccount)
+        }
+        if let low = bundle.lowBandwidth {
+            UserDefaults.standard.set(low, forKey: "cinema.lowBandwidth")
+        }
+        let urls = CinemaSetupImporter.sanitizedAddons(from: bundle)
+        let added = urls.isEmpty ? [] : (cinemaAddons.addManifestURLs(urls) ?? [])
+        let emptyManifests = cinemaAddons.addons.filter { $0.manifest.resources.isEmpty }
+        var seen = Set<UUID>()
+        let toRefresh = (added + emptyManifests).filter { seen.insert($0.id).inserted }
+        if savedTMDB || savedOMDb {
+            catalogCredentialsVersion += 1
+        }
+        logger.info("CinemaSetup", "Applied setup bundle: tmdb=\(savedTMDB), omdb=\(savedOMDb), added=\(added.count), refresh=\(toRefresh.count)")
+        return (savedTMDB, savedOMDb, toRefresh)
+    }
     @Published private(set) var channelError: String?
     private var channelTuning: Task<Void, Never>?
     private var channelRequest: UUID?

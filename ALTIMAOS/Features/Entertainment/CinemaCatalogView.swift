@@ -1,10 +1,13 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct CinemaCatalogView: View {
     @EnvironmentObject private var env: AppEnvironment
     @State private var token = KeychainHelper.read(account: CatalogAPI.tmdbAccount) ?? ""
     @State private var omdbKey = KeychainHelper.read(account: CatalogAPI.omdbAccount) ?? ""
     @State private var editingKeys = false
+    @State private var importingSetup = false
+    @State private var setupStatus: String?
     @State private var searchText = ""
     @State private var mediaFilter: CatalogMediaKind?
     @State private var showingProviderCatalogs = false
@@ -38,6 +41,9 @@ struct CinemaCatalogView: View {
                     }
                 } else {
                     Menu {
+                        Button { importingSetup = true } label: {
+                            Label(env.translated("استيراد التجهيز الكامل", "Import setup file"), systemImage: "square.and.arrow.down")
+                        }
                         Button { editingKeys = true } label: {
                             Label(env.translated("تعديل مفاتيح الخدمات", "Edit API keys"), systemImage: "key")
                         }
@@ -49,15 +55,28 @@ struct CinemaCatalogView: View {
                 }
             }
 
+            if let setupStatus {
+                Text(setupStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             continueWatching
             if token.isEmpty {
                 ContentUnavailableView {
                     Label(env.translated("اربط TMDB للبدء", "Connect TMDB to get started"), systemImage: "film")
                 } description: {
-                    Text(env.translated("أدخل رمز القراءة لعرض الأفلام والمسلسلات. مفتاح OMDb اختياري.",
-                                        "Enter your read token to browse films and series. The OMDb key is optional."))
+                    Text(env.translated("استورد ملف التجهيز الكامل (TMDB + OMDb + الإضافات) بضغطة واحدة أو أدخل المفاتيح يدوياً.",
+                                        "Import your complete setup file (TMDB + OMDb + add-ons) in one tap, or enter keys manually."))
                 } actions: {
-                    Button(env.translated("إدخال المفاتيح", "Enter keys")) { editingKeys = true }
+                    VStack(spacing: 10) {
+                        Button { importingSetup = true } label: {
+                            Label(env.translated("استيراد التجهيز الكامل (ملف واحد)", "Import Complete Setup (1 File)"), systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button(env.translated("إدخال المفاتيح يدوياً", "Enter keys manually")) { editingKeys = true }
+                            .buttonStyle(.bordered)
+                    }
                 }
             } else {
                 searchBar
@@ -164,6 +183,45 @@ struct CinemaCatalogView: View {
                 .toolbar { Button(env.translated("تم", "Done")) { selectedResume = nil } }
             }
         }
+        .onAppear {
+            syncCredentialsFromKeychain()
+        }
+        .onChange(of: env.catalogCredentialsVersion) { _, _ in
+            syncCredentialsFromKeychain()
+            refresh += 1
+        }
+        .fileImporter(isPresented: $importingSetup, allowedContentTypes: [.json, .plainText, .text, .utf8PlainText, .data]) { result in
+            guard case let .success(url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let rawData = try? Data(contentsOf: url), rawData.count <= 512_000,
+                  let bundle = CinemaSetupImporter.parse(data: rawData) else {
+                setupStatus = env.translated("تعذّر قراءة ملف التجهيز. تأكد إنه JSON أو قائمة روابط manifest.json صالحة.",
+                                             "Could not parse setup file. Make sure it is valid setup JSON or a list of manifest.json URLs.")
+                return
+            }
+            let outcome = env.applyCinemaSetup(bundle)
+            syncCredentialsFromKeychain()
+            refresh += 1
+            let addonCount = bundle.addons?.count ?? 0
+            var parts: [String] = []
+            if outcome.savedTMDB { parts.append("TMDB") }
+            if outcome.savedOMDb { parts.append("OMDb") }
+            if addonCount > 0 { parts.append("\(addonCount) " + env.translated("إضافات", "add-ons")) }
+            setupStatus = env.translated("تم التجهيز: ", "Setup imported: ") + parts.joined(separator: " + ")
+            if !outcome.addonsToRefresh.isEmpty {
+                Task {
+                    await withTaskGroup(of: (CinemaAddon, AddonManifest?).self) { group in
+                        for record in outcome.addonsToRefresh {
+                            group.addTask { (record, try? await AddonAPI.manifest(at: record.manifestURL)) }
+                        }
+                        for await (record, manifest) in group {
+                            if let manifest { env.cinemaAddons.applyManifest(manifest, to: record) }
+                        }
+                    }
+                }
+            }
+        }
         .sheet(item: $selectedTitle, onDismiss: {
             if let pendingPlayback { env.playAddonItem(pendingPlayback) }
             pendingPlayback = nil
@@ -238,6 +296,11 @@ struct CinemaCatalogView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private func syncCredentialsFromKeychain() {
+        token = KeychainHelper.read(account: CatalogAPI.tmdbAccount) ?? ""
+        omdbKey = KeychainHelper.read(account: CatalogAPI.omdbAccount) ?? ""
     }
 
     private func submitSearch() {

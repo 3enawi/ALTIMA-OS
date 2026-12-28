@@ -20,6 +20,8 @@ xcuserdata/
 *.scmblueprint
 
 # Signing & Secrets (NEVER COMMIT)
+ALTIMA-setup.json
+*-personal-addons.*
 *.p12
 *.mobileprovision
 *.provisionprofile

@@ -119,4 +119,32 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertFalse(AddonSubtitle(id: "8", url: "https://example.org/8.srt", lang: "fr").isArabic)
         XCTAssertEqual(AddonSubtitle(id: "1", url: "https://example.org/1.srt", lang: "ara").displayLanguage, "العربية")
     }
+
+    func testSetupImporterParsesJSONWithBOM() throws {
+        let json = """
+        {"tmdbToken":"sample_token","omdbKey":"sample_omdb","lowBandwidth":true,"addons":["https://example.org/a/manifest.json","https://example.org/b/manifest.json","https://example.org/a/manifest.json"]}
+        """
+        var data = Data([0xEF, 0xBB, 0xBF])
+        data.append(contentsOf: json.utf8)
+        let bundle = try XCTUnwrap(CinemaSetupImporter.parse(data: data))
+        XCTAssertEqual(bundle.tmdbToken, "sample_token")
+        XCTAssertEqual(bundle.omdbKey, "sample_omdb")
+        XCTAssertEqual(bundle.lowBandwidth, true)
+        XCTAssertEqual(bundle.addons?.count, 2)
+    }
+
+    func testSetupImporterParsesMultilineTextWithBOMAndCRLF() throws {
+        let text = "\u{FEFF}https://example.org/one/manifest.json\r\n  \r\nhttps://example.org/two/manifest.json\r\nhttps://example.org/one/manifest.json\r\n"
+        let bundle = try XCTUnwrap(CinemaSetupImporter.parse(data: Data(text.utf8)))
+        XCTAssertNil(bundle.tmdbToken)
+        XCTAssertEqual(bundle.addons, [
+            "https://example.org/one/manifest.json",
+            "https://example.org/two/manifest.json"
+        ])
+    }
+
+    func testSetupImporterRejectsInvalidData() {
+        XCTAssertNil(CinemaSetupImporter.parse(data: Data("not a valid url or json".utf8)))
+        XCTAssertNil(CinemaSetupImporter.parse(data: Data()))
+    }
 }
