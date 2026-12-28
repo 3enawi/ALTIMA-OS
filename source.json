@@ -26,6 +26,15 @@
       },
       "versions": [
         {
+          "version": "0.5.0",
+          "buildVersion": "15",
+          "date": "2026-12-28",
+          "localizedDescription": "ALTIMA OS v0.5.0-b15 — Update in place via SideStore (no delete required).",
+          "downloadURL": "https://github.com/3enawi/ALTIMA-OS/releases/download/v0.5.0-b15/ALTIMAOS-iPad-Unsigned.ipa",
+          "size": 20635186,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.4.0",
           "buildVersion": "12",
           "date": "2026-12-28",
@@ -62,6 +71,15 @@
         }
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "buildVersion": "15",
+          "date": "2026-12-28",
+          "localizedDescription": "ALTIMA OS v0.5.0-b15 — Update in place via SideStore (no delete required).",
+          "downloadURL": "https://github.com/3enawi/ALTIMA-OS/releases/download/v0.5.0-b15/ALTIMALink-iPhone-Unsigned.ipa",
+          "size": 598822,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "0.4.0",
           "buildVersion": "12",
