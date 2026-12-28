@@ -147,4 +147,84 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertNil(CinemaSetupImporter.parse(data: Data("not a valid url or json".utf8)))
         XCTAssertNil(CinemaSetupImporter.parse(data: Data()))
     }
+
+    func testBuildOptionsDeduplicatesAndNumbersArabicAndEnglishTracks() {
+        let raw = [
+            AddonSubtitle(id: "101", url: "https://example.org/en1.srt", lang: "en"),
+            AddonSubtitle(id: "201", url: "https://example.org/ar1.srt", lang: "ar"),
+            AddonSubtitle(id: "202", url: "https://example.org/ar1.srt", lang: "ara"),
+            AddonSubtitle(id: "ar_web", url: "https://example.org/ar2.srt", lang: "arb"),
+            AddonSubtitle(id: "301", url: "https://example.org/fr1.srt", lang: "fr")
+        ]
+        let options = AddonSubtitle.buildOptions(from: raw)
+        XCTAssertEqual(options.count, 4)
+        XCTAssertTrue(options[0].isArabic)
+        XCTAssertTrue(options[0].label.hasPrefix("العربية #1"))
+        XCTAssertTrue(options[1].isArabic)
+        XCTAssertTrue(options[1].label.hasPrefix("العربية #2"))
+        XCTAssertEqual(options[2].label, "English #1")
+        XCTAssertEqual(options[3].label, "Français #1")
+    }
+
+    func testHardsubDetectionForArabicProviders() throws {
+        let hardsubJSON = """
+        {"name":"AKO 720p","url":"https://ako.example.org/arabseed/video.mp4"}
+        """
+        let softsubJSON = """
+        {"name":"HdHub 720p Softsub","url":"https://hdhub.example.org/movie.mkv"}
+        """
+        let cleanJSON = """
+        {"name":"1080p BluRay","url":"https://cdn.example.org/movie.mp4"}
+        """
+        let hardsub = try JSONDecoder().decode(AddonStream.self, from: Data(hardsubJSON.utf8))
+        let softsub = try JSONDecoder().decode(AddonStream.self, from: Data(softsubJSON.utf8))
+        let clean = try JSONDecoder().decode(AddonStream.self, from: Data(cleanJSON.utf8))
+
+        XCTAssertTrue(hardsub.likelyHasBurnedArabicSubtitles(addonName: "AKO Arabic Sources"))
+        XCTAssertFalse(softsub.likelyHasBurnedArabicSubtitles(addonName: "HdHub"))
+        XCTAssertFalse(clean.likelyHasBurnedArabicSubtitles(addonName: "Sonix"))
+    }
+
+    func testQualityModeSortingMatchesPreference() throws {
+        let s480 = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"480p","url":"https://example.org/480.mp4"}"#.utf8))
+        let s720Clean = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"720p","url":"https://example.org/720.mp4"}"#.utf8))
+        let s720Hardsub = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"720p","url":"https://arabseed.example.org/720.mp4"}"#.utf8))
+        let s1080Clean = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"1080p","url":"https://example.org/1080.mp4"}"#.utf8))
+
+        XCTAssertLessThan(
+            s720Clean.qualitySortScore(mode: .balanced, addonName: "Sonix"),
+            s480.qualitySortScore(mode: .balanced, addonName: "AKO")
+        )
+        XCTAssertLessThan(
+            s720Clean.qualitySortScore(mode: .balanced, addonName: "Sonix"),
+            s720Hardsub.qualitySortScore(mode: .balanced, addonName: "AKO")
+        )
+        XCTAssertLessThan(
+            s1080Clean.qualitySortScore(mode: .high, addonName: "Sonix"),
+            s720Clean.qualitySortScore(mode: .high, addonName: "Sonix")
+        )
+        XCTAssertLessThan(
+            s480.qualitySortScore(mode: .saver, addonName: "AKO"),
+            s1080Clean.qualitySortScore(mode: .saver, addonName: "Sonix")
+        )
+    }
+
+    func testAddonStreamCarriesSubtitleOptionsAndAutoDisabledFlag() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/movie.mp4"))
+        let subURL = try XCTUnwrap(URL(string: "https://example.org/ar1.srt"))
+        let opt = CinemaSubtitleOption(id: subURL.absoluteString, url: subURL, label: "العربية #1", isArabic: true)
+        let item = try XCTUnwrap(LocalMediaItem.addonStream(
+            url: url,
+            title: "Movie",
+            subtitle: nil,
+            lowBandwidth: false,
+            qualityMode: .balanced,
+            availableSubtitles: [opt],
+            autoSubtitlesDisabled: true
+        ))
+        XCTAssertEqual(item.qualityMode, CinemaQualityMode.balanced.rawValue)
+        XCTAssertEqual(item.availableSubtitles, [opt])
+        XCTAssertEqual(item.autoSubtitlesDisabled, true)
+        XCTAssertEqual(item.lowBandwidth, false)
+    }
 }

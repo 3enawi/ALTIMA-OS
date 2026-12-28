@@ -106,7 +106,7 @@ struct CatalogSeason: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey { case name, number = "season_number" }
 }
 
-struct CatalogEpisode: Decodable, Identifiable {
+struct CatalogEpisode: Decodable, Identifiable, Equatable {
     let id: Int
     let name: String
     let number: Int

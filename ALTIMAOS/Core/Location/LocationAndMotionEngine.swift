@@ -191,7 +191,9 @@ public final class LocationAndMotionEngine: NSObject, ObservableObject, Location
     public func ingestPhoneHeading(_ degrees: Double) {
         let normalized = degrees.truncatingRemainder(dividingBy: 360)
         let cleanHeading = normalized < 0 ? normalized + 360 : normalized
-        headingDegrees = cleanHeading
+        if abs(cleanHeading - headingDegrees) >= 2.0 {
+            headingDegrees = cleanHeading
+        }
         if source == .iphoneBridge || source == .simulatedDrive, let coord = currentCoordinate {
             livePoseSubject.send(
                 LiveVehiclePose(
@@ -353,7 +355,9 @@ extension LocationAndMotionEngine: CLLocationManagerDelegate {
             if let phoneDate = self.lastIPhoneFixDate, Date().timeIntervalSince(phoneDate) < 4.0 {
                 return
             }
-            self.headingDegrees = heading
+            if abs(heading - self.headingDegrees) >= 2.0 {
+                self.headingDegrees = heading
+            }
             if let coord = self.currentCoordinate {
                 self.livePoseSubject.send(
                     LiveVehiclePose(

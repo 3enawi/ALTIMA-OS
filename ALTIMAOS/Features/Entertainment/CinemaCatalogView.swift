@@ -408,6 +408,45 @@ private struct CatalogCredentialsSheet: View {
     }
 }
 
+private struct EpisodeSourceRequest: Hashable {
+    let title: String
+    let type: String
+    let videoID: String
+}
+
+private struct EpisodeRowView: View, Equatable {
+    let episode: CatalogEpisode
+    let request: EpisodeSourceRequest?
+    let isArabic: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(episode.number). \(episode.name)")
+                        .font(.headline)
+                    if let overview = episode.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let request {
+                    NavigationLink(value: request) {
+                        Label(isArabic ? "المصادر" : "Sources", systemImage: "play.rectangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            Divider()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 private struct CinemaCatalogDetails: View {
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -426,9 +465,10 @@ private struct CinemaCatalogDetails: View {
     @State private var reload = 0
 
     var body: some View {
+        let isArabic = env.language == .arabic
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     HStack(alignment: .top, spacing: 16) {
                         CatalogPoster(url: title.posterURL).frame(width: 108)
                         VStack(alignment: .leading, spacing: 8) {
@@ -442,7 +482,7 @@ private struct CinemaCatalogDetails: View {
                     }
                     if let detailError {
                         Text(detailError).foregroundStyle(.secondary)
-                        Button(env.translated("إعادة المحاولة", "Try again")) { reload += 1 }
+                        Button(isArabic ? "إعادة المحاولة" : "Try again") { reload += 1 }
                     } else if details == nil {
                         ProgressView()
                     }
@@ -450,7 +490,10 @@ private struct CinemaCatalogDetails: View {
                     if let imdbID = details?.externalIDs?.imdbID {
                         Text("IMDb · \(imdbID)").font(.caption).foregroundStyle(.secondary)
                         if title.mediaType == .movie {
-                            sourceLink(title: title.name, type: "movie", videoID: imdbID)
+                            NavigationLink(value: EpisodeSourceRequest(title: title.name, type: "movie", videoID: imdbID)) {
+                                Label(isArabic ? "عرض المصادر" : "Show sources", systemImage: "play.rectangle.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
                     }
 
@@ -463,35 +506,45 @@ private struct CinemaCatalogDetails: View {
                         }
                         Text("OMDb").font(.caption).foregroundStyle(.secondary)
                     } else if ratingUnavailable {
-                        Text(env.translated("تقييمات OMDb غير متاحة لهذا العنوان حالياً.",
-                                            "OMDb ratings are currently unavailable for this title."))
+                        Text(isArabic ? "تقييمات OMDb غير متاحة لهذا العنوان حالياً."
+                                      : "OMDb ratings are currently unavailable for this title.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
 
                     if let seasons = details?.seasons, !seasons.isEmpty {
-                        Picker(env.translated("الموسم", "Season"), selection: $season) {
-                            ForEach(seasons) { item in Text(item.name).tag(Optional(item.number)) }
+                        HStack {
+                            Text(isArabic ? "الموسم" : "Season")
+                                .font(.headline)
+                            Spacer()
+                            Picker(isArabic ? "الموسم" : "Season", selection: $season) {
+                                ForEach(seasons) { item in Text(item.name).tag(Optional(item.number)) }
+                            }
+                            .pickerStyle(.menu)
                         }
+                        .padding(.vertical, 4)
+
                         if episodeLoading { ProgressView() }
                         if let episodeError { Text(episodeError).foregroundStyle(.secondary) }
+                        let imdbID = details?.externalIDs?.imdbID
                         ForEach(episodes) { episode in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("\(episode.number). \(episode.name)").font(.headline)
-                                if let overview = episode.overview, !overview.isEmpty {
-                                    Text(overview).font(.callout).foregroundStyle(.secondary)
-                                }
-                                if let season, let imdbID = details?.externalIDs?.imdbID {
-                                    sourceLink(title: episode.name, type: "series", videoID: "\(imdbID):\(season):\(episode.number)")
-                                }
-                            }
-                            Divider()
+                            let req = (season != nil && imdbID != nil)
+                                ? EpisodeSourceRequest(title: episode.name, type: "series", videoID: "\(imdbID!):\(season!):\(episode.number)")
+                                : nil
+                            EpisodeRowView(episode: episode, request: req, isArabic: isArabic)
+                                .equatable()
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
             }
-            .toolbar { Button(env.translated("تم", "Done")) { dismiss() } }
+            .navigationDestination(for: EpisodeSourceRequest.self) { req in
+                AddonSourcesView(title: req.title, mediaType: req.type, videoID: req.videoID, store: env.cinemaAddons) { item in
+                    onPlay(item)
+                    dismiss()
+                }
+            }
+            .toolbar { Button(isArabic ? "تم" : "Done") { dismiss() } }
             .task(id: reload) {
                 detailError = nil
                 do {
@@ -526,18 +579,6 @@ private struct CinemaCatalogDetails: View {
             }
         }
     }
-
-    private func sourceLink(title: String, type: String, videoID: String) -> some View {
-        NavigationLink {
-            AddonSourcesView(title: title, mediaType: type, videoID: videoID, store: env.cinemaAddons) { item in
-                onPlay(item)
-                dismiss()
-            }
-        } label: {
-            Label(env.translated("عرض المصادر", "Show sources"), systemImage: "play.rectangle")
-        }
-    }
-
 }
 
 @MainActor

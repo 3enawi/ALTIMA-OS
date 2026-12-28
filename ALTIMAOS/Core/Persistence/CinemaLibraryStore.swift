@@ -22,21 +22,32 @@ public struct LocalMediaItem: Identifiable, Equatable, Codable {
     public var remoteSubtitleURL: URL?
     public var lowBandwidth: Bool?
     public var requestHeaders: [String: String]? = nil
+    public var qualityMode: String? = nil
+    public var availableSubtitles: [CinemaSubtitleOption]? = nil
+    public var autoSubtitlesDisabled: Bool? = nil
     var compatibilityDecoder: Bool?
     var sourceReference: CinemaSourceReference?
     var lighterStreamURL: URL?
 
     static func addonStream(url: URL, title: String, subtitle: URL?, lowBandwidth: Bool,
                             compatibilityDecoder: Bool = false,
-                            requestHeaders: [String: String]? = nil) -> LocalMediaItem? {
+                            requestHeaders: [String: String]? = nil,
+                            qualityMode: CinemaQualityMode? = nil,
+                            availableSubtitles: [CinemaSubtitleOption]? = nil,
+                            autoSubtitlesDisabled: Bool = false) -> LocalMediaItem? {
         guard let url = AddonAPI.webURL(url.absoluteString, secure: false) else { return nil }
         let cleanedHeaders = (requestHeaders?.isEmpty == false) ? requestHeaders : nil
+        let resolvedQuality = qualityMode ?? (lowBandwidth ? .saver : .balanced)
         return LocalMediaItem(id: UUID().uuidString, filename: "", displayTitle: title,
                               seriesName: "", isSeries: false, season: nil, episode: nil,
                               kind: .video, fileSizeBytes: 0, subtitleFilename: nil,
                               resumePositionSeconds: 0, streamURL: url,
-                              remoteSubtitleURL: subtitle, lowBandwidth: lowBandwidth,
+                              remoteSubtitleURL: subtitle,
+                              lowBandwidth: resolvedQuality == .saver,
                               requestHeaders: cleanedHeaders,
+                              qualityMode: resolvedQuality.rawValue,
+                              availableSubtitles: (availableSubtitles?.isEmpty == false) ? availableSubtitles : nil,
+                              autoSubtitlesDisabled: autoSubtitlesDisabled,
                               compatibilityDecoder: compatibilityDecoder)
     }
 

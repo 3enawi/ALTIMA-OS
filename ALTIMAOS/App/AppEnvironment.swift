@@ -73,6 +73,7 @@ public final class AppEnvironment: ObservableObject {
         }
         if let low = bundle.lowBandwidth {
             UserDefaults.standard.set(low, forKey: "cinema.lowBandwidth")
+            UserDefaults.standard.set((low ? CinemaQualityMode.balanced : CinemaQualityMode.high).rawValue, forKey: "cinema.qualityMode")
         }
         let urls = CinemaSetupImporter.sanitizedAddons(from: bundle)
         let added = urls.isEmpty ? [] : (cinemaAddons.addManifestURLs(urls) ?? [])
@@ -295,7 +296,7 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS v0.5.0 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.5.1 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()

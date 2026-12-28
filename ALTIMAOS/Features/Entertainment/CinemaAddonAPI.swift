@@ -1,5 +1,77 @@
 import Foundation
 import Combine
+import CoreGraphics
+
+public enum CinemaQualityMode: String, CaseIterable, Codable, Identifiable {
+    case balanced
+    case high
+    case saver
+
+    public var id: String { rawValue }
+
+    public var avPeakBitRate: Double {
+        switch self {
+        case .balanced: return 3_200_000
+        case .high: return 0
+        case .saver: return 1_500_000
+        }
+    }
+
+    public var avMaxResolution: CGSize {
+        switch self {
+        case .balanced: return CGSize(width: 1280, height: 720)
+        case .high: return .zero
+        case .saver: return CGSize(width: 854, height: 480)
+        }
+    }
+
+    public var vlcNetworkCachingMs: Int {
+        switch self {
+        case .balanced: return 1800
+        case .high: return 1500
+        case .saver: return 2500
+        }
+    }
+
+    public func shortTitle(isArabic: Bool) -> String {
+        switch self {
+        case .balanced: return isArabic ? "متوازن 720p" : "Balanced 720p"
+        case .high: return isArabic ? "أعلى جودة" : "Highest HD"
+        case .saver: return isArabic ? "توفير 480p" : "Saver 480p"
+        }
+    }
+
+    public func description(isArabic: Bool) -> String {
+        switch self {
+        case .balanced:
+            return isArabic
+                ? "يعرض مصادر 720p الواضحة أولاً بسقف ~3 ميغابت/ث (مناسب جداً لنت 3 Mbps)."
+                : "Prefers clean 720p sources with a ~3 Mbps cap (great for 3 Mbps internet)."
+        case .high:
+            return isArabic
+                ? "يعرض مصادر 1080p و4K بدون أي حد للسرعة أو الدقة."
+                : "Prefers 1080p and 4K sources with no bitrate or resolution cap."
+        case .saver:
+            return isArabic
+                ? "يعرض مصادر 480p/360p بسقف 1.5 ميغابت/ث لتقليل التقطيع مع النت الضعيف جداً."
+                : "Prefers 480p/360p sources capped at 1.5 Mbps for very weak connections."
+        }
+    }
+}
+
+public struct CinemaSubtitleOption: Identifiable, Hashable, Codable {
+    public let id: String
+    public let url: URL
+    public let label: String
+    public let isArabic: Bool
+
+    public init(id: String, url: URL, label: String, isArabic: Bool) {
+        self.id = id
+        self.url = url
+        self.label = label
+        self.isArabic = isArabic
+    }
+}
 
 struct CinemaAddon: Codable, Identifiable {
     let id: UUID
@@ -91,10 +163,92 @@ struct AddonSubtitle: Decodable, Identifiable, Hashable {
             || normalized.contains("عرب")
     }
 
+    var isEnglish: Bool {
+        let normalized = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return ["en", "eng"].contains(normalized)
+            || normalized.hasPrefix("en-")
+            || normalized.hasPrefix("en_")
+            || normalized.contains("english")
+    }
+
     var displayLanguage: String {
         if isArabic { return "العربية" }
-        let trimmed = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "—" : trimmed
+        if isEnglish { return "English" }
+        let normalized = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalized {
+        case "tr", "tur", "turkish": return "Türkçe"
+        case "fr", "fra", "fre", "french": return "Français"
+        case "es", "spa", "spanish": return "Español"
+        case "de", "deu", "ger", "german": return "Deutsch"
+        case "it", "ita", "italian": return "Italiano"
+        case "pt", "por", "portuguese": return "Português"
+        case "ru", "rus", "russian": return "Русский"
+        case "hi", "hin", "hindi": return "हिन्दी"
+        case "fa", "fas", "per", "persian": return "فارسي"
+        default:
+            let trimmed = (lang ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "—" : trimmed
+        }
+    }
+
+    private var shortTag: String? {
+        let raw = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty,
+              !raw.lowercased().hasPrefix("http"),
+              !raw.contains("token"),
+              !raw.contains("auth"),
+              !raw.contains("key="),
+              raw.count <= 24 else { return nil }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._- "))
+        guard raw.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        if Int(raw) != nil { return nil }
+        if raw.lowercased() == lang?.lowercased() { return nil }
+        return raw.replacingOccurrences(of: "_", with: " ")
+    }
+
+    static func buildOptions(from subtitles: [AddonSubtitle]) -> [CinemaSubtitleOption] {
+        var seen = Set<String>()
+        var unique: [(sub: AddonSubtitle, url: URL)] = []
+        for sub in subtitles {
+            guard let url = sub.playbackURL else { continue }
+            let key = url.absoluteString
+            if seen.insert(key).inserted {
+                unique.append((sub, url))
+            }
+        }
+        unique.sort { lhs, rhs in
+            if lhs.sub.isArabic != rhs.sub.isArabic { return lhs.sub.isArabic }
+            if lhs.sub.isEnglish != rhs.sub.isEnglish { return lhs.sub.isEnglish }
+            if lhs.sub.displayLanguage != rhs.sub.displayLanguage {
+                return lhs.sub.displayLanguage.localizedCaseInsensitiveCompare(rhs.sub.displayLanguage) == .orderedAscending
+            }
+            return lhs.sub.id < rhs.sub.id
+        }
+
+        var countsByLanguage: [String: Int] = [:]
+        var options: [CinemaSubtitleOption] = []
+        for entry in unique {
+            let langName = entry.sub.displayLanguage
+            let currentCount = countsByLanguage[langName, default: 0]
+            guard currentCount < 15, options.count < 40 else { continue }
+            let nextIndex = currentCount + 1
+            countsByLanguage[langName] = nextIndex
+            let base = "\(langName) #\(nextIndex)"
+            let label: String
+            if let hint = entry.sub.shortTag {
+                label = "\(base) · \(hint)"
+            } else {
+                label = base
+            }
+            options.append(CinemaSubtitleOption(
+                id: entry.url.absoluteString,
+                url: entry.url,
+                label: label,
+                isArabic: entry.sub.isArabic
+            ))
+        }
+        return options
     }
 }
 
@@ -149,6 +303,55 @@ struct AddonStream: Decodable {
         if let resolution { return resolution <= 480 ? 2 + Double(resolution) / 1000 : nil }
         if parsed.pathExtension.lowercased() == "m3u8" { return 3 }
         return nil
+    }
+
+    func likelyHasBurnedArabicSubtitles(addonName: String) -> Bool {
+        let combined = [addonName, label, url ?? ""].joined(separator: " ").lowercased()
+        if combined.contains("softsub") { return false }
+        let keywords = [
+            "ako", "arabseed", "shoof", "topcinema", "vidiplay", "txcima",
+            "arabfleex", "esheeeq", "krmzy", "stardima", "dimatoon",
+            "wecima", "mycima", "cimalek", "cimanow", "fushaar", "egybest",
+            "fasel", "shahid", "cima4u", "akwam", "مترجم", "مدبلج", "hardsub"
+        ]
+        return keywords.contains { combined.contains($0) }
+    }
+
+    func qualitySortScore(mode: CinemaQualityMode, addonName: String) -> Int {
+        guard let url, let parsed = AddonAPI.webURL(url, secure: false) else { return 999 }
+        let isHLS = parsed.pathExtension.lowercased() == "m3u8"
+        let isHardsub = likelyHasBurnedArabicSubtitles(addonName: addonName)
+        let res = resolution
+
+        switch mode {
+        case .balanced:
+            if res == 720 { return isHardsub ? 22 : 10 }
+            if res == 1080 { return isHardsub ? 32 : 15 }
+            if isHLS && res == nil { return 28 }
+            if res == nil { return isHardsub ? 40 : 35 }
+            if res == 576 || res == 540 || res == 480 { return 45 }
+            if let res, res <= 360 { return 60 }
+            if let res, res >= 2160 { return 70 }
+            return 50
+        case .high:
+            if res == 1080 { return isHardsub ? 20 : 10 }
+            if let res, res >= 2160 { return isHardsub ? 24 : 15 }
+            if res == 720 { return isHardsub ? 32 : 25 }
+            if isHLS && res == nil { return 40 }
+            if res == nil { return 50 }
+            if res == 576 || res == 540 || res == 480 { return 60 }
+            if let res, res <= 360 { return 75 }
+            return 55
+        case .saver:
+            if res == 480 || res == 540 || res == 576 { return 10 }
+            if let res, res <= 360 { return 15 }
+            if isHLS && res == nil { return 20 }
+            if res == 720 { return 35 }
+            if res == nil { return 45 }
+            if res == 1080 { return 65 }
+            if let res, res >= 2160 { return 85 }
+            return 50
+        }
     }
 
     var requestHeaders: [String: String] {
@@ -243,6 +446,34 @@ enum AddonAPI {
 
     static func subtitleData(_ url: URL) async throws -> Data {
         try await bytes(url, maxCount: 2_000_000, accept: "*/*", allowHTTP: true)
+    }
+
+    /// Queries all installed subtitle add-ons and returns numbered, deduplicated subtitle options.
+    static func fetchSubtitleOptions(from addons: [CinemaAddon], type: String, id: String) async -> [CinemaSubtitleOption] {
+        guard !addons.isEmpty, !id.isEmpty else { return [] }
+        let fetched: [AddonSubtitle] = await withTaskGroup(of: [AddonSubtitle].self) { group in
+            for addon in addons {
+                let host = addon.manifestURL.host?.lowercased() ?? ""
+                let looksLikeSubAddon = host.contains("subdl") || host.contains("sub")
+                let supportsSubs = addon.manifest.supports("subtitles", type: type, id: id)
+                guard supportsSubs || (addon.manifest.resources.isEmpty && looksLikeSubAddon) else { continue }
+                group.addTask {
+                    var activeAddon = addon
+                    if activeAddon.manifest.resources.isEmpty,
+                       let refreshed = try? await manifest(at: activeAddon.manifestURL) {
+                        activeAddon.manifest = refreshed
+                        guard activeAddon.manifest.supports("subtitles", type: type, id: id) else { return [] }
+                    }
+                    return (try? await subtitles(activeAddon, type: type, id: id)) ?? []
+                }
+            }
+            var collected: [AddonSubtitle] = []
+            for await batch in group {
+                collected.append(contentsOf: batch)
+            }
+            return collected
+        }
+        return AddonSubtitle.buildOptions(from: fetched)
     }
 
     /// Queries all installed subtitle add-ons (including refreshing uninitialized SubDL-like manifests)

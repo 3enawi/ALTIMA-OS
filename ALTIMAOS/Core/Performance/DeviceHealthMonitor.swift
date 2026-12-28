@@ -59,37 +59,47 @@ public final class DeviceHealthMonitor: ObservableObject {
 
     public func refresh() {
         let level = UIDevice.current.batteryLevel
-        batteryLevelPercent = level >= 0 ? Int((level * 100.0).rounded()) : -1
+        let newBattery = level >= 0 ? Int((level * 100.0).rounded()) : -1
+        if batteryLevelPercent != newBattery { batteryLevelPercent = newBattery }
 
+        let newStateLabel: String
+        let newCharging: Bool
         switch UIDevice.current.batteryState {
         case .charging:
-            batteryStateLabel = "Charging"
-            isCharging = true
+            newStateLabel = "Charging"
+            newCharging = true
         case .full:
-            batteryStateLabel = "Full"
-            isCharging = true
+            newStateLabel = "Full"
+            newCharging = true
         case .unplugged:
-            batteryStateLabel = "Unplugged"
-            isCharging = false
+            newStateLabel = "Unplugged"
+            newCharging = false
         case .unknown:
-            batteryStateLabel = "Unknown"
-            isCharging = false
+            newStateLabel = "Unknown"
+            newCharging = false
         @unknown default:
-            batteryStateLabel = "Unknown"
-            isCharging = false
+            newStateLabel = "Unknown"
+            newCharging = false
         }
+        if batteryStateLabel != newStateLabel { batteryStateLabel = newStateLabel }
+        if isCharging != newCharging { isCharging = newCharging }
 
         let thermal = ProcessInfo.processInfo.thermalState
-        thermalState = thermal
+        if thermalState != thermal { thermalState = thermal }
+        let newThermalLabel: String
         switch thermal {
-        case .nominal: thermalLabel = "Nominal"
-        case .fair: thermalLabel = "Fair"
-        case .serious: thermalLabel = "Serious"
-        case .critical: thermalLabel = "Critical"
-        @unknown default: thermalLabel = "Unknown"
+        case .nominal: newThermalLabel = "Nominal"
+        case .fair: newThermalLabel = "Fair"
+        case .serious: newThermalLabel = "Serious"
+        case .critical: newThermalLabel = "Critical"
+        @unknown default: newThermalLabel = "Unknown"
         }
+        if thermalLabel != newThermalLabel { thermalLabel = newThermalLabel }
 
-        residentMemoryMB = Self.readResidentMemoryMB()
+        let newMemory = Self.readResidentMemoryMB().rounded()
+        if abs(newMemory - residentMemoryMB) >= 2.0 {
+            residentMemoryMB = newMemory
+        }
     }
 
     private static func readResidentMemoryMB() -> Double {

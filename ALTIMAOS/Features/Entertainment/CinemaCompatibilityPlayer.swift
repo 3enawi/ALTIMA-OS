@@ -13,13 +13,18 @@ private final class CinemaCompatibilityEngine: ObservableObject {
     @Published var rate: Double = 1
     @Published var fillsScreen = false
 
-    func load(_ url: URL, headers: [String: String]?, lowBandwidth: Bool) -> Bool {
+    func load(_ url: URL, headers: [String: String]?, qualityMode: CinemaQualityMode,
+              disableEmbeddedSubtitles: Bool) -> Bool {
         guard let media = VLCMedia(url: url) else {
             failed = true
             return false
         }
-        media.addOption(":network-caching=\(lowBandwidth ? 2000 : 1200)")
+        media.addOption(":network-caching=\(qualityMode.vlcNetworkCachingMs)")
         media.addOption(":http-reconnect")
+        media.addOption(":no-sub-autodetect-file")
+        if disableEmbeddedSubtitles {
+            media.addOption(":no-spu")
+        }
         if let headers {
             for (key, value) in headers {
                 let lower = key.lowercased()
@@ -104,10 +109,16 @@ struct CinemaCompatibilityPlayer: View {
     @StateObject private var engine = CinemaCompatibilityEngine()
     @State private var controlsVisible = true
     @State private var touchLocked = false
-    @State private var subtitleEnabled = true
+    @State private var subtitleEnabled: Bool
+    @State private var useEmbeddedSubtitles = false
+    @State private var availableSubtitles: [CinemaSubtitleOption]
+    @State private var activeSubtitleID: String?
     @State private var subtitleOffset = 0.0
     @State private var cues: [SubtitleCue] = []
     @State private var restoredPosition = false
+    @State private var pendingReloadPosition: Double?
+    @State private var subtitleSwitchTask: Task<Void, Never>?
+    @State private var remoteSubtitleFailed = false
     let item: LocalMediaItem
     let onFailure: (CinemaPlaybackFailure, Double) -> Bool
     let onLighterSource: ((Double) -> Void)?
@@ -116,12 +127,20 @@ struct CinemaCompatibilityPlayer: View {
     @State private var lastProgressSave = Date.distantPast
     @State private var reportedFailure = false
 
+    private var qualityMode: CinemaQualityMode {
+        CinemaQualityMode(rawValue: item.qualityMode ?? "")
+            ?? (item.lowBandwidth == true ? .saver : .balanced)
+    }
+
     init(item: LocalMediaItem, onFailure: @escaping (CinemaPlaybackFailure, Double) -> Bool,
          onLighterSource: ((Double) -> Void)?, onRelay: @escaping (Double) -> Void) {
         self.item = item
         self.onFailure = onFailure
         self.onLighterSource = onLighterSource
         self.onRelay = onRelay
+        _subtitleEnabled = State(initialValue: !(item.autoSubtitlesDisabled == true && item.remoteSubtitleURL == nil))
+        _availableSubtitles = State(initialValue: item.availableSubtitles ?? [])
+        _activeSubtitleID = State(initialValue: item.remoteSubtitleURL?.absoluteString)
     }
 
     var body: some View {
@@ -130,7 +149,8 @@ struct CinemaCompatibilityPlayer: View {
             CinemaVLCSurface(player: engine.player)
                 .onTapGesture { if !touchLocked { controlsVisible.toggle() } }
                 .onAppear {
-                    if engine.load(item.url, headers: item.requestHeaders, lowBandwidth: item.lowBandwidth == true) {
+                    if engine.load(item.url, headers: item.requestHeaders, qualityMode: qualityMode,
+                                   disableEmbeddedSubtitles: true) {
                         engine.start()
                     }
                 }
@@ -158,7 +178,51 @@ struct CinemaCompatibilityPlayer: View {
                                 .padding(10)
                                 .background(Circle().fill(Color.black.opacity(0.65)))
                         }
-                        Button { subtitleEnabled.toggle() } label: {
+                        Menu {
+                            Button {
+                                subtitleSwitchTask?.cancel()
+                                let wasEmbedded = useEmbeddedSubtitles
+                                subtitleEnabled = false
+                                useEmbeddedSubtitles = false
+                                activeSubtitleID = nil
+                                if wasEmbedded { reloadMedia(disableEmbedded: true) }
+                                sync()
+                            } label: {
+                                HStack {
+                                    Text(env.translated("إيقاف الترجمة", "Subtitles Off"))
+                                    if !subtitleEnabled { Image(systemName: "checkmark") }
+                                }
+                            }
+                            Button {
+                                subtitleSwitchTask?.cancel()
+                                let wasEmbedded = useEmbeddedSubtitles
+                                useEmbeddedSubtitles = true
+                                subtitleEnabled = true
+                                activeSubtitleID = nil
+                                if !wasEmbedded { reloadMedia(disableEmbedded: false) }
+                                sync()
+                            } label: {
+                                HStack {
+                                    Text(env.translated("ترجمة الفيديو المدمجة", "Embedded Video Track"))
+                                    if subtitleEnabled && useEmbeddedSubtitles { Image(systemName: "checkmark") }
+                                }
+                            }
+                            if !availableSubtitles.isEmpty {
+                                Divider()
+                                ForEach(availableSubtitles) { option in
+                                    Button {
+                                        switchRemoteSubtitle(to: option)
+                                    } label: {
+                                        HStack {
+                                            Text(option.label)
+                                            if subtitleEnabled && !useEmbeddedSubtitles && activeSubtitleID == option.id {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
                             Image(systemName: subtitleEnabled ? "captions.bubble.fill" : "captions.bubble")
                                 .padding(10)
                                 .background(Circle().fill(Color.black.opacity(0.65)))
@@ -187,7 +251,15 @@ struct CinemaCompatibilityPlayer: View {
                         }
                     }
                 }
-                if subtitleEnabled, let cue = SRTSubtitleParser.cue(in: cues, at: engine.position, offset: subtitleOffset) {
+                if remoteSubtitleFailed && controlsVisible {
+                    Text(env.translated("تعذر تحميل الترجمة المختارة.", "Could not load the selected subtitle."))
+                        .font(.footnote)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.black.opacity(0.72)))
+                }
+                if subtitleEnabled && !useEmbeddedSubtitles,
+                   let cue = SRTSubtitleParser.cue(in: cues, at: engine.position, offset: subtitleOffset) {
                     Spacer()
                     Text(cue.text)
                         .font(.title2.weight(.semibold))
@@ -259,42 +331,122 @@ struct CinemaCompatibilityPlayer: View {
                 }
                 if !restoredPosition && engine.player.isSeekable && engine.duration > 0 {
                     restoredPosition = true
-                    if item.resumePositionSeconds > 0 { engine.seek(item.resumePositionSeconds) }
+                    let target = pendingReloadPosition ?? item.resumePositionSeconds
+                    pendingReloadPosition = nil
+                    if target > 0 { engine.seek(target) }
                 }
                 sync()
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { break }
             }
         }
         .task(id: item.id) {
-            var candidates: [URL] = []
-            if let explicit = item.remoteSubtitleURL {
-                candidates.append(explicit)
+            remoteSubtitleFailed = false
+            let explicitURL = item.remoteSubtitleURL
+            let autoDisabled = item.autoSubtitlesDisabled == true
+
+            if availableSubtitles.isEmpty, let ref = item.sourceReference, !ref.live {
+                let fetched = await AddonAPI.fetchSubtitleOptions(from: env.cinemaAddons.addons, type: ref.type, id: ref.videoID)
+                if !Task.isCancelled && !fetched.isEmpty {
+                    availableSubtitles = fetched
+                }
             }
-            if let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: candidates) {
-                guard !Task.isCancelled else { return }
-                cues = loaded.cues
+
+            if autoDisabled && explicitURL == nil {
+                subtitleEnabled = false
+                useEmbeddedSubtitles = false
                 return
             }
+
+            if let explicitURL {
+                if let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: [explicitURL]) {
+                    guard !Task.isCancelled else { return }
+                    cues = loaded.cues
+                    activeSubtitleID = loaded.url.absoluteString
+                    useEmbeddedSubtitles = false
+                    subtitleEnabled = true
+                    return
+                }
+                if autoDisabled {
+                    if !Task.isCancelled { remoteSubtitleFailed = true }
+                    return
+                }
+            }
+
             if let local = item.subtitleURL, let data = try? Data(contentsOf: local) {
                 let parsed = SRTSubtitleParser.parse(data: data)
                 if !parsed.isEmpty {
                     cues = parsed
+                    activeSubtitleID = nil
+                    useEmbeddedSubtitles = false
+                    subtitleEnabled = true
                     return
                 }
             }
-            guard let ref = item.sourceReference, !ref.live else { return }
-            let autoSubs = await AddonAPI.fetchArabicSubtitles(from: env.cinemaAddons.addons, type: ref.type, id: ref.videoID)
-            let fallbackURLs = autoSubs.compactMap(\.playbackURL).filter { !candidates.contains($0) }
+
+            guard let ref = item.sourceReference, !ref.live else {
+                if !Task.isCancelled, explicitURL != nil { remoteSubtitleFailed = true }
+                return
+            }
+            let arabicCandidates = availableSubtitles.filter(\.isArabic).map(\.url).filter { $0 != explicitURL }
+            let fallbackURLs: [URL]
+            if !arabicCandidates.isEmpty {
+                fallbackURLs = arabicCandidates
+            } else {
+                let autoSubs = await AddonAPI.fetchArabicSubtitles(from: env.cinemaAddons.addons, type: ref.type, id: ref.videoID)
+                fallbackURLs = autoSubs.compactMap(\.playbackURL).filter { $0 != explicitURL }
+            }
             if let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: fallbackURLs) {
                 guard !Task.isCancelled else { return }
                 cues = loaded.cues
+                activeSubtitleID = loaded.url.absoluteString
+                useEmbeddedSubtitles = false
                 subtitleEnabled = true
+                remoteSubtitleFailed = false
+            } else if !Task.isCancelled, explicitURL != nil {
+                remoteSubtitleFailed = true
             }
         }
         .onDisappear {
+            subtitleSwitchTask?.cancel()
             saveProgress()
             engine.stop()
             env.clearCinemaRemote(owner: remoteOwner)
+        }
+    }
+
+    private func reloadMedia(disableEmbedded: Bool) {
+        let resumeAt = engine.position
+        pendingReloadPosition = item.sourceReference?.live == true ? nil : resumeAt
+        restoredPosition = false
+        reportedFailure = false
+        engine.player.stop()
+        if engine.load(item.url, headers: item.requestHeaders, qualityMode: qualityMode,
+                       disableEmbeddedSubtitles: disableEmbedded) {
+            engine.start()
+        }
+    }
+
+    private func switchRemoteSubtitle(to option: CinemaSubtitleOption) {
+        subtitleSwitchTask?.cancel()
+        remoteSubtitleFailed = false
+        let wasEmbedded = useEmbeddedSubtitles
+        subtitleSwitchTask = Task {
+            guard let loaded = await AddonAPI.loadFirstWorkingSubtitle(from: [option.url]) else {
+                if !Task.isCancelled {
+                    await MainActor.run { remoteSubtitleFailed = true }
+                }
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                cues = loaded.cues
+                activeSubtitleID = option.id
+                useEmbeddedSubtitles = false
+                subtitleEnabled = true
+                remoteSubtitleFailed = false
+                if wasEmbedded { reloadMedia(disableEmbedded: true) }
+                sync()
+            }
         }
     }
 

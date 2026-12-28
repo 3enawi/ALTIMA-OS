@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct CinemaAddonsView: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var store: CinemaAddonStore
-    @AppStorage("cinema.lowBandwidth") private var lowBandwidth = true
+    @AppStorage("cinema.qualityMode") private var qualityModeRaw = CinemaQualityMode.balanced.rawValue
     @State private var editor: Editor?
     @State private var failedRemoval = false
     @State private var importing = false
@@ -18,15 +18,22 @@ struct CinemaAddonsView: View {
         var url: String
     }
 
+    private var activeQualityMode: CinemaQualityMode {
+        CinemaQualityMode(rawValue: qualityModeRaw) ?? .balanced
+    }
+
     var body: some View {
+        let isArabic = env.language == .arabic
         List {
-            Section {
-                Toggle(env.translated("وضع النت الضعيف", "Low-bandwidth mode"), isOn: $lowBandwidth)
-                Text(env.translated(
-                    "يعرض المصادر الأخف أولاً ويطلب من البث المتكيف داخل ALTIMA نحو ١٫٥ ميغابت/ث.",
-                    "Shows lighter sources first and requests about 1.5 Mbps for adaptive streams in ALTIMA."
-                ))
-                .font(.footnote).foregroundStyle(.secondary)
+            Section(env.translated("جودة البث المفضلة", "Preferred stream quality")) {
+                Picker(env.translated("وضع الجودة", "Quality mode"), selection: $qualityModeRaw) {
+                    ForEach(CinemaQualityMode.allCases) { mode in
+                        Text(mode.shortTitle(isArabic: isArabic)).tag(mode.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text(activeQualityMode.description(isArabic: isArabic))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section(env.translated("الإضافات", "Add-ons")) {
@@ -480,7 +487,7 @@ private struct AddonEpisodesView: View {
 struct AddonSourcesView: View {
     @EnvironmentObject private var env: AppEnvironment
     @ObservedObject var store: CinemaAddonStore
-    @AppStorage("cinema.lowBandwidth") private var lowBandwidth = true
+    @AppStorage("cinema.qualityMode") private var qualityModeRaw = CinemaQualityMode.balanced.rawValue
     let title: String
     let mediaType: String
     let videoID: String
@@ -499,6 +506,12 @@ struct AddonSourcesView: View {
         let stream: AddonStream
     }
 
+    enum SubtitleChoice: Equatable {
+        case auto
+        case off
+        case track(CinemaSubtitleOption)
+    }
+
     private enum Batch {
         case streams(String, [AddonStream])
         case subtitles([AddonSubtitle])
@@ -506,9 +519,12 @@ struct AddonSourcesView: View {
     }
 
     @State private var rows: [ResultRow] = []
+    @State private var sortedRows: [ResultRow] = []
     @State private var favorite = false
-    @State private var subtitles: [AddonSubtitle] = []
-    @State private var subtitle: AddonSubtitle?
+    @State private var rawSubtitles: [AddonSubtitle] = []
+    @State private var subtitleOptions: [CinemaSubtitleOption] = []
+    @State private var subtitleChoice: SubtitleChoice = .auto
+    @State private var showingSubtitleSheet = false
     @State private var loading = true
     @State private var failures = 0
     @State private var retry = 0
@@ -530,42 +546,88 @@ struct AddonSourcesView: View {
         self.onPlay = onPlay
     }
 
-    private var orderedRows: [ResultRow] {
-        guard lowBandwidth else { return rows }
-        return rows.sorted { ($0.stream.lowBandwidthRank ?? 100) < ($1.stream.lowBandwidthRank ?? 100) }
+    private var activeQualityMode: CinemaQualityMode {
+        CinemaQualityMode(rawValue: qualityModeRaw) ?? .balanced
+    }
+
+    private var subtitleChoiceLabel: String {
+        let isArabic = env.language == .arabic
+        switch subtitleChoice {
+        case .auto:
+            return isArabic ? "تلقائي (ذكي — يمنع تداخل الترجمة)" : "Auto (smart — prevents double subs)"
+        case .off:
+            return isArabic ? "بدون ترجمة (إيقاف)" : "Off (no external subtitles)"
+        case let .track(option):
+            return option.label
+        }
+    }
+
+    private func rebuildSortedRows() {
+        let mode = activeQualityMode
+        sortedRows = rows.sorted { lhs, rhs in
+            let lScore = lhs.stream.qualitySortScore(mode: mode, addonName: lhs.addon)
+            let rScore = rhs.stream.qualitySortScore(mode: mode, addonName: rhs.addon)
+            if lScore != rScore { return lScore < rScore }
+            return lhs.addon.localizedCaseInsensitiveCompare(rhs.addon) == .orderedAscending
+        }
     }
 
     var body: some View {
+        let isArabic = env.language == .arabic
         List {
-            if loading { ProgressView(env.translated("جاري جلب المصادر", "Finding sources")) }
-            if !loading && rows.isEmpty {
-                Text(env.translated("ما لقينا مصادر من الإضافات لهذا العنوان.", "The configured add-ons returned no sources for this title."))
-            }
-            if !loading && failures > 0 {
-                Button(env.translated("بعض الإضافات ما ردّت. أعد المحاولة.", "Some add-ons failed. Try again.")) { retry += 1 }
-            }
-            if !subtitles.isEmpty {
-                Picker(env.translated("الترجمة", "Subtitles"), selection: $subtitle) {
-                    Text(env.translated("بدون ترجمة إضافية", "No add-on subtitles")).tag(nil as AddonSubtitle?)
-                    ForEach(subtitles, id: \.self) { item in Text(item.displayLanguage).tag(Optional(item)) }
-                }
-            }
-
-            if lowBandwidth && !loading && !rows.isEmpty {
-                if let lightest = orderedRows.first(where: { $0.stream.lowBandwidthRank != nil }) {
-                    Button {
-                        playOriginal(lightest)
-                    } label: {
-                        Label(env.translated("شغّل المصدر الأخف", "Play lightest source"), systemImage: "cellularbars")
+            Section {
+                Picker(isArabic ? "وضع الجودة" : "Quality mode", selection: $qualityModeRaw) {
+                    ForEach(CinemaQualityMode.allCases) { mode in
+                        Text(mode.shortTitle(isArabic: isArabic)).tag(mode.rawValue)
                     }
-                } else {
-                    Text(env.translated("ما في مصدر خفيف مؤكد. تقدر تختار مصدراً يدوياً.", "No identified light source. You can choose a source manually."))
-                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .pickerStyle(.segmented)
+
+                if !live {
+                    Button {
+                        showingSubtitleSheet = true
+                    } label: {
+                        HStack {
+                            Label(isArabic ? "الترجمة" : "Subtitles", systemImage: "captions.bubble")
+                            Spacer()
+                            Text(subtitleChoiceLabel)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !loading, let best = sortedRows.first(where: { $0.stream.url.flatMap { AddonAPI.webURL($0, secure: false) } != nil }) {
+                    Button {
+                        playOriginal(best)
+                    } label: {
+                        Label(
+                            isArabic ? "شغّل أفضل مصدر (\(activeQualityMode.shortTitle(isArabic: true)))"
+                                     : "Play best source (\(activeQualityMode.shortTitle(isArabic: false)))",
+                            systemImage: "play.circle.fill"
+                        )
+                        .font(.headline)
+                    }
                 }
             }
 
-            ForEach(orderedRows) { row in
-                sourceRow(row)
+            Section {
+                if loading { ProgressView(env.translated("جاري جلب المصادر", "Finding sources")) }
+                if !loading && sortedRows.isEmpty {
+                    Text(env.translated("ما لقينا مصادر من الإضافات لهذا العنوان.", "The configured add-ons returned no sources for this title."))
+                }
+                if !loading && failures > 0 {
+                    Button(env.translated("بعض الإضافات ما ردّت. أعد المحاولة.", "Some add-ons failed. Try again.")) { retry += 1 }
+                }
+
+                ForEach(sortedRows) { row in
+                    sourceRow(row)
+                }
             }
         }
         .navigationTitle(title)
@@ -583,7 +645,15 @@ struct AddonSourcesView: View {
             }
         }
         .onAppear { favorite = env.cinemaWatch.favorites.contains { $0.id == reference.id } }
+        .onChange(of: qualityModeRaw) { _, _ in rebuildSortedRows() }
         .task(id: retry) { await fetchSources() }
+        .sheet(isPresented: $showingSubtitleSheet) {
+            SubtitleSelectionSheet(
+                options: subtitleOptions,
+                selection: $subtitleChoice,
+                isArabic: isArabic
+            )
+        }
         .sheet(isPresented: $showSafari, onDismiss: { safariSource = nil }) {
             if let safariSource { AddonSafariPlayer(url: safariSource) }
         }
@@ -595,14 +665,39 @@ struct AddonSourcesView: View {
     private func playOriginal(_ row: ResultRow, compatibility: Bool = false) {
         guard env.parkedConfirmed, !env.cinemaMotionDetected,
               let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) else { return }
+        let isHardsub = row.stream.likelyHasBurnedArabicSubtitles(addonName: row.addon)
         let embeddedSubtitle = row.stream.subtitles?.first(where: {
             $0.isArabic && $0.playbackURL != nil
         })?.playbackURL
+
+        let selectedURL: URL?
+        let disableAutoSubs: Bool
+        switch subtitleChoice {
+        case .off:
+            selectedURL = nil
+            disableAutoSubs = true
+        case let .track(option):
+            selectedURL = option.url
+            disableAutoSubs = true
+        case .auto:
+            if isHardsub {
+                selectedURL = nil
+                disableAutoSubs = true
+            } else {
+                selectedURL = subtitleOptions.first(where: \.isArabic)?.url ?? embeddedSubtitle
+                disableAutoSubs = false
+            }
+        }
+
+        let mode = activeQualityMode
         if var item = LocalMediaItem.addonStream(url: url, title: title,
-                                                subtitle: subtitle?.playbackURL ?? embeddedSubtitle,
-                                                lowBandwidth: lowBandwidth,
+                                                subtitle: selectedURL,
+                                                lowBandwidth: mode == .saver,
                                                 compatibilityDecoder: compatibility,
-                                                requestHeaders: row.stream.requestHeaders) {
+                                                requestHeaders: row.stream.requestHeaders,
+                                                qualityMode: mode,
+                                                availableSubtitles: subtitleOptions,
+                                                autoSubtitlesDisabled: disableAutoSubs) {
             item.sourceReference = reference
             if !live {
                 item.resumePositionSeconds = max(resumePosition,
@@ -618,22 +713,50 @@ struct AddonSourcesView: View {
     }
 
     private func sourceRow(_ row: ResultRow) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isHardsub = row.stream.likelyHasBurnedArabicSubtitles(addonName: row.addon)
+        let res = row.stream.resolution
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.stream.label.isEmpty ? row.addon : row.stream.label)
                     .font(.headline)
                     .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                Text(row.addon).font(.caption).foregroundStyle(.secondary)
+                if let res {
+                    let resLabel = res >= 2160 ? "4K" : "\(res)p"
+                    let resColor: Color = res >= 720 ? .green : .orange
+                    Text(resLabel)
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(resColor.opacity(0.2)))
+                        .foregroundStyle(resColor)
+                }
+                if isHardsub {
+                    Text(env.translated("عربي مدمج", "Hardsub AR"))
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.orange.opacity(0.2)))
+                        .foregroundStyle(.orange)
+                } else if !live && !subtitleOptions.isEmpty {
+                    Text(env.translated("أصلي + SubDL", "Clean + SubDL"))
+                        .font(.caption2.weight(.bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.blue.opacity(0.2)))
+                        .foregroundStyle(.blue)
+                }
                 if row.stream.hasCustomHeaders {
                     Text("Headers")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.orange.opacity(0.22)))
-                        .foregroundStyle(.orange)
+                        .background(Capsule().fill(Color.gray.opacity(0.22)))
+                        .foregroundStyle(.secondary)
                 }
-            }
-            if !row.stream.label.isEmpty {
-                Text(row.addon).font(.caption).foregroundStyle(.secondary)
             }
             if let raw = row.stream.url, let url = AddonAPI.webURL(raw, secure: false) {
                 HStack(spacing: 10) {
@@ -692,8 +815,10 @@ struct AddonSourcesView: View {
 
     @MainActor private func fetchSources() async {
         rows = []
-        subtitles = []
-        subtitle = nil
+        sortedRows = []
+        rawSubtitles = []
+        subtitleOptions = []
+        subtitleChoice = .auto
         failures = 0
         loading = true
         defer { loading = false }
@@ -721,17 +846,97 @@ struct AddonSourcesView: View {
                 switch batch {
                 case let .streams(name, values):
                     rows += values.map { ResultRow(addon: name, stream: $0) }
+                    rebuildSortedRows()
                 case let .subtitles(values):
-                    let known = Set(subtitles)
-                    subtitles += Set(values.filter { $0.playbackURL != nil }).subtracting(known).sorted {
-                        if $0.isArabic != $1.isArabic { return $0.isArabic }
-                        return $0.displayLanguage < $1.displayLanguage
-                    }
-                    if subtitle == nil {
-                        subtitle = subtitles.first { $0.isArabic }
-                    }
+                    rawSubtitles += values
+                    subtitleOptions = AddonSubtitle.buildOptions(from: rawSubtitles)
                 case .failed:
                     failures += 1
+                }
+            }
+        }
+    }
+}
+
+private struct SubtitleSelectionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let options: [CinemaSubtitleOption]
+    @Binding var selection: AddonSourcesView.SubtitleChoice
+    let isArabic: Bool
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button {
+                        selection = .auto
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isArabic ? "تلقائي (ذكي)" : "Auto (smart)")
+                                    .font(.headline)
+                                Text(isArabic
+                                     ? "يشغّل SubDL للمصادر الأصلية ويوقفه للمصادر العربية المدمجة لمنع تداخل الترجمة."
+                                     : "Enables SubDL on clean sources and skips it on hardsubbed Arabic sources.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if selection == .auto {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        selection = .off
+                        dismiss()
+                    } label: {
+                        HStack {
+                            Text(isArabic ? "بدون ترجمة (إيقاف)" : "Off (no subtitles)")
+                                .font(.headline)
+                            Spacer()
+                            if selection == .off {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if options.isEmpty {
+                    Section {
+                        Text(isArabic ? "لا توجد ترجمات متاحة من الإضافات لهذا العنوان."
+                                      : "No add-on subtitles available for this title.")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section(isArabic ? "الترجمات المتاحة (\(options.count))" : "Available tracks (\(options.count))") {
+                        ForEach(options) { option in
+                            Button {
+                                selection = .track(option)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Text(option.label)
+                                        .font(.body)
+                                    Spacer()
+                                    if selection == .track(option) {
+                                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(isArabic ? "اختيار الترجمة" : "Choose subtitles")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(isArabic ? "إغلاق" : "Close") { dismiss() }
                 }
             }
         }
