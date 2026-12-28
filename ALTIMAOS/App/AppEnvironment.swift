@@ -15,6 +15,7 @@ public final class AppEnvironment: ObservableObject {
     public let weather: WeatherService
     public let audio: AudioEngineService
     public let library: CinemaLibraryStore
+    public let downloads: CinemaDownloadManager
     public let voice: VoiceCommandService
     public let carPlayResearch: DirectCarPlayResearchEngine
     public let inAppBrowser: InAppBrowserController
@@ -174,7 +175,9 @@ public final class AppEnvironment: ObservableObject {
         self.location = LocationAndMotionEngine(logger: log)
         self.weather = WeatherService()
         self.audio = AudioEngineService(logger: log)
-        self.library = CinemaLibraryStore(logger: log)
+        let lib = CinemaLibraryStore(logger: log)
+        self.library = lib
+        self.downloads = CinemaDownloadManager(library: lib, logger: log)
         self.voice = VoiceCommandService(logger: log)
         self.carPlayResearch = DirectCarPlayResearchEngine(logger: log)
         self.inAppBrowser = InAppBrowserController()
@@ -296,7 +299,7 @@ public final class AppEnvironment: ObservableObject {
     }
 
     public func bootServices() {
-        logger.info("Boot", "ALTIMA OS v0.5.1 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
+        logger.info("Boot", "ALTIMA OS v0.5.2 started on \(health.deviceModel), iPadOS \(health.systemVersion)")
         linkServer.start()
         location.startLocationUpdates()
         bluetooth.initializeIfNeeded()

@@ -117,9 +117,22 @@ struct AddonManifest: Codable {
 }
 
 struct AddonCatalog: Codable, Hashable {
+    struct Extra: Codable, Hashable {
+        let name: String
+        let isRequired: Bool?
+    }
+
     let type: String
     let id: String
     let name: String?
+    let extra: [Extra]?
+
+    init(type: String, id: String, name: String?, extra: [Extra]? = nil) {
+        self.type = type
+        self.id = id
+        self.name = name
+        self.extra = extra
+    }
 
     var isLive: Bool {
         let type = type.lowercased()
@@ -129,6 +142,44 @@ struct AddonCatalog: Codable, Hashable {
         let label = (name ?? "").lowercased()
         return label.contains("live tv") || label.contains("live channels")
             || label.contains("بث مباشر") || label.contains("قنوات مباشرة")
+    }
+
+    var requiresSearchOnly: Bool {
+        if extra?.contains(where: { $0.name.lowercased() == "search" && $0.isRequired == true }) == true {
+            return true
+        }
+        if id.lowercased().contains("_search_") {
+            return true
+        }
+        return (name ?? "").contains("🔎")
+    }
+
+    var isNonArabicOrEnglishOrJunk: Bool {
+        let combined = "\(id) \(name ?? "")".lowercased()
+        let alwaysJunk = ["xxx", "18+", "adult", "premium_promo", "sonix addons • premium", "tr bein"]
+        if alwaysJunk.contains(where: { combined.contains($0) }) {
+            return true
+        }
+        let keepArabicOrEnglish = [
+            "arab", "عرب", "english", "united kingdom", "vavoo_tv_uk",
+            "usa", "us 24", "bein", "osn", "mbc", "shahid", "syria", "saudi",
+            "egypt", "lebanon", "emirates", "tarab", "documentary",
+            "soccer", "football", "basketball", "live now", "upcoming", "channels"
+        ]
+        if keepArabicOrEnglish.contains(where: { combined.contains($0) }) {
+            return false
+        }
+        let foreignTokens = [
+            "italia", "italy", "france", "french", "germany", "german", "deutsch",
+            "portugal", "portuguese", "spain", "spanish", "español", "espanol", "latino",
+            "albania", "turkey", "turkish", "nederland", "dutch", "balkans",
+            "russia", "russian", "romania", "poland", "polish", "bulgaria",
+            "hindi", "bollywood", "tamil", "telugu", "malayalam",
+            "vavoo_tv_it", "vavoo_tv_fr", "vavoo_tv_de", "vavoo_tv_pt",
+            "vavoo_tv_es", "vavoo_tv_al", "vavoo_tv_tr", "vavoo_tv_nl",
+            "vavoo_tv_bk", "vavoo_tv_ru", "vavoo_tv_ro", "vavoo_tv_pl", "vavoo_tv_bg"
+        ]
+        return foreignTokens.contains(where: { combined.contains($0) })
     }
 }
 
@@ -211,6 +262,7 @@ struct AddonSubtitle: Decodable, Identifiable, Hashable {
         var seen = Set<String>()
         var unique: [(sub: AddonSubtitle, url: URL)] = []
         for sub in subtitles {
+            guard sub.isArabic || sub.isEnglish else { continue }
             guard let url = sub.playbackURL else { continue }
             let key = url.absoluteString
             if seen.insert(key).inserted {
@@ -361,6 +413,42 @@ struct AddonStream: Decodable {
     var hasCustomHeaders: Bool {
         let headers = behaviorHints?.proxyHeaders
         return !(headers?.request ?? [:]).isEmpty || !(headers?.response ?? [:]).isEmpty
+    }
+
+    var isDirectDownloadable: Bool {
+        guard let url, let parsed = AddonAPI.webURL(url, secure: false) else { return false }
+        let ext = parsed.pathExtension.lowercased()
+        if ext == "m3u8" || ext == "mpd" { return false }
+        let lower = parsed.absoluteString.lowercased()
+        return !lower.contains(".m3u8?") && !lower.contains(".mpd?")
+    }
+
+    var isNonArabicOrEnglish: Bool {
+        let text = [name, title, description].compactMap { $0 }.joined(separator: " ").lowercased()
+        guard !text.isEmpty else { return false }
+        let keepMarkers = [
+            "arab", "عرب", "مترجم", "مدبلج", "🇸🇦", "🇪🇬", "🇦🇪",
+            "english", "eng ", " eng", "[en]", "(en)", ".en.", "🇬🇧", "🇺🇸", "multi"
+        ]
+        if keepMarkers.contains(where: { text.contains($0) }) {
+            return false
+        }
+        let foreignMarkers = [
+            "spanish", "español", "espanol", "latino", "castellano", "🇪🇸", "🇲🇽",
+            "hindi", "bollywood", "tamil", "telugu", "malayalam", "kannada", "punjabi", "🇮🇳",
+            "french", "français", "francais", "vostfr", "truefrench", "vfq", "vff", "🇫🇷",
+            "german", "deutsch", "🇩🇪",
+            "italian", "italiano", "🇮🇹",
+            "russian", "русский", "🇷🇺",
+            "portuguese", "dublado", "🇵🇹", "🇧🇷",
+            "polish", "🇵🇱",
+            "dutch", "🇳🇱",
+            "turkish", "🇹🇷",
+            "korean", "🇰🇷",
+            "japanese", "🇯🇵",
+            "chinese", "mandarin", "thai", "vietnamese", "indonesian"
+        ]
+        return foreignMarkers.contains(where: { text.contains($0) })
     }
 }
 
@@ -551,9 +639,47 @@ enum AddonAPI {
 @MainActor
 final class CinemaAddonStore: ObservableObject {
     private static let account = "cinema.stremio-addons"
+    private static let hiddenCatalogsDefaultsKey = "cinema.hiddenCatalogKeys.v1"
     @Published private(set) var addons: [CinemaAddon] = []
+    @Published private(set) var hiddenCatalogKeys: Set<String> = []
 
-    init() { reload() }
+    init() {
+        reload()
+        let savedHidden = UserDefaults.standard.stringArray(forKey: Self.hiddenCatalogsDefaultsKey) ?? []
+        hiddenCatalogKeys = Set(savedHidden)
+    }
+
+    static func catalogKey(addon: CinemaAddon, catalog: AddonCatalog) -> String {
+        "\(addon.manifestURL.host?.lowercased() ?? addon.id.uuidString):\(catalog.type.lowercased()):\(catalog.id.lowercased())"
+    }
+
+    func isCatalogHidden(addon: CinemaAddon, catalog: AddonCatalog) -> Bool {
+        hiddenCatalogKeys.contains(Self.catalogKey(addon: addon, catalog: catalog))
+    }
+
+    func hideCatalog(addon: CinemaAddon, catalog: AddonCatalog) {
+        let key = Self.catalogKey(addon: addon, catalog: catalog)
+        if hiddenCatalogKeys.insert(key).inserted {
+            UserDefaults.standard.set(Array(hiddenCatalogKeys).sorted(), forKey: Self.hiddenCatalogsDefaultsKey)
+        }
+    }
+
+    func hideCatalogs(_ pairs: [(CinemaAddon, AddonCatalog)]) {
+        var changed = false
+        for (addon, catalog) in pairs {
+            if hiddenCatalogKeys.insert(Self.catalogKey(addon: addon, catalog: catalog)).inserted {
+                changed = true
+            }
+        }
+        if changed {
+            UserDefaults.standard.set(Array(hiddenCatalogKeys).sorted(), forKey: Self.hiddenCatalogsDefaultsKey)
+        }
+    }
+
+    func restoreHiddenCatalogs() {
+        hiddenCatalogKeys = []
+        UserDefaults.standard.removeObject(forKey: Self.hiddenCatalogsDefaultsKey)
+    }
 
     func reload() {
         if let value = KeychainHelper.read(account: Self.account),

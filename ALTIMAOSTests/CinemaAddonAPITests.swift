@@ -154,16 +154,17 @@ final class CinemaAddonAPITests: XCTestCase {
             AddonSubtitle(id: "201", url: "https://example.org/ar1.srt", lang: "ar"),
             AddonSubtitle(id: "202", url: "https://example.org/ar1.srt", lang: "ara"),
             AddonSubtitle(id: "ar_web", url: "https://example.org/ar2.srt", lang: "arb"),
-            AddonSubtitle(id: "301", url: "https://example.org/fr1.srt", lang: "fr")
+            AddonSubtitle(id: "301", url: "https://example.org/fr1.srt", lang: "fr"),
+            AddonSubtitle(id: "302", url: "https://example.org/es1.srt", lang: "es"),
+            AddonSubtitle(id: "303", url: "https://example.org/hi1.srt", lang: "hi")
         ]
         let options = AddonSubtitle.buildOptions(from: raw)
-        XCTAssertEqual(options.count, 4)
+        XCTAssertEqual(options.count, 3)
         XCTAssertTrue(options[0].isArabic)
         XCTAssertTrue(options[0].label.hasPrefix("العربية #1"))
         XCTAssertTrue(options[1].isArabic)
         XCTAssertTrue(options[1].label.hasPrefix("العربية #2"))
         XCTAssertEqual(options[2].label, "English #1")
-        XCTAssertEqual(options[3].label, "Français #1")
     }
 
     func testHardsubDetectionForArabicProviders() throws {
@@ -226,5 +227,44 @@ final class CinemaAddonAPITests: XCTestCase {
         XCTAssertEqual(item.availableSubtitles, [opt])
         XCTAssertEqual(item.autoSubtitlesDisabled, true)
         XCTAssertEqual(item.lowBandwidth, false)
+    }
+
+    func testForeignStreamsAreFilteredWhileArabicAndEnglishRemain() throws {
+        let spanish = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"Español 720p","url":"https://example.org/es.mp4"}"#.utf8))
+        let hindi = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"Hindi 1080p","url":"https://example.org/hi.mp4"}"#.utf8))
+        let french = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"VOSTFR 1080p","url":"https://example.org/fr.mp4"}"#.utf8))
+        let english = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"English 1080p","url":"https://example.org/en.mp4"}"#.utf8))
+        let arabic = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"عربي مترجم 720p","url":"https://example.org/ar.mp4"}"#.utf8))
+        let multi = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"Multi Audio Hindi/English","url":"https://example.org/multi.mp4"}"#.utf8))
+
+        XCTAssertTrue(spanish.isNonArabicOrEnglish)
+        XCTAssertTrue(hindi.isNonArabicOrEnglish)
+        XCTAssertTrue(french.isNonArabicOrEnglish)
+        XCTAssertFalse(english.isNonArabicOrEnglish)
+        XCTAssertFalse(arabic.isNonArabicOrEnglish)
+        XCTAssertFalse(multi.isNonArabicOrEnglish)
+    }
+
+    func testDirectDownloadableSkipsHLSAndAllowsMP4AndMKV() throws {
+        let hls = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"720p","url":"https://example.org/live.m3u8"}"#.utf8))
+        let mp4 = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"720p","url":"https://example.org/ep1.mp4"}"#.utf8))
+        let mkv = try JSONDecoder().decode(AddonStream.self, from: Data(#"{"name":"720p","url":"https://example.org/ep1.mkv"}"#.utf8))
+
+        XCTAssertFalse(hls.isDirectDownloadable)
+        XCTAssertTrue(mp4.isDirectDownloadable)
+        XCTAssertTrue(mkv.isDirectDownloadable)
+    }
+
+    func testLiveTVCatalogFiltersSearchJunkAndForeignFolders() {
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "vavoo_search_ar", name: "🔎 Arabia").requiresSearchOnly)
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "custom", name: "Search TV", extra: [.init(name: "search", isRequired: true)]).requiresSearchOnly)
+        XCTAssertFalse(AddonCatalog(type: "tv", id: "vavoo_tv_ar", name: "SONIX • Arabia").requiresSearchOnly)
+
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "vavoo_tv_es", name: "SONIX • Spain").isNonArabicOrEnglishOrJunk)
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "pp-live-category-xxx-vip-18", name: "XXX VIP 18 - TV").isNonArabicOrEnglishOrJunk)
+        XCTAssertTrue(AddonCatalog(type: "tv", id: "sonix_premium_promo", name: "SONIX ADDONS • PREMIUM").isNonArabicOrEnglishOrJunk)
+        XCTAssertFalse(AddonCatalog(type: "tv", id: "vavoo_tv_ar", name: "SONIX • Arabia").isNonArabicOrEnglishOrJunk)
+        XCTAssertFalse(AddonCatalog(type: "tv", id: "vavoo_tv_uk", name: "SONIX • United Kingdom").isNonArabicOrEnglishOrJunk)
+        XCTAssertFalse(AddonCatalog(type: "tv", id: "pp-live-category-arab-osn", name: "Arab OSN - TV").isNonArabicOrEnglishOrJunk)
     }
 }

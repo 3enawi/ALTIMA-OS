@@ -256,6 +256,8 @@ public struct ParkedCinemaView: View {
                     .buttonStyle(CockpitButtonStyle(palette: palette, primary: allVideos.isEmpty))
                 }
 
+                ActiveDownloadsSection(downloads: env.downloads, isArabic: env.language == .arabic, palette: palette)
+
                 if videos.isEmpty {
                     Text(librarySearch.isEmpty ? env.translated("استورد فيلم أو حلقة من الملفات، أو أرسل رابط فيديو من الآيفون.", "Import a film or episode from Files, or send a video link from your iPhone.")
                         : env.translated("ما في نتائج لهذا البحث.", "No videos match your search."))
@@ -271,6 +273,21 @@ public struct ParkedCinemaView: View {
                                     .frame(maxWidth: .infinity, minHeight: 80)
                                     .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 10))
                                 Text(video.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                HStack(spacing: 6) {
+                                    if video.subtitleFilename != nil {
+                                        Text(env.translated("مترجم (SRT)", "Subtitled"))
+                                            .font(.caption2.weight(.bold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.green.opacity(0.2)))
+                                            .foregroundStyle(.green)
+                                    }
+                                    if video.fileSizeBytes > 0 {
+                                        Text(ByteCountFormatter.string(fromByteCount: video.fileSizeBytes, countStyle: .file))
+                                            .font(.caption2)
+                                            .foregroundStyle(palette.secondaryText)
+                                    }
+                                }
                                 if video.resumePositionSeconds > 5 {
                                     Text(formatTime(video.resumePositionSeconds)).font(.caption.monospacedDigit()).foregroundStyle(palette.secondaryText)
                                 }
@@ -399,5 +416,66 @@ public struct ParkedCinemaView: View {
     private func formatTime(_ seconds: Double) -> String {
         let s = max(0, Int(seconds))
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+private struct ActiveDownloadsSection: View {
+    @ObservedObject var downloads: CinemaDownloadManager
+    let isArabic: Bool
+    let palette: AltimaPalette
+
+    var body: some View {
+        if !downloads.tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(isArabic ? "التنزيلات" : "Downloads")
+                    .font(.headline)
+                ForEach(downloads.tasks) { task in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(task.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            switch task.status {
+                            case .fetchingSubtitle:
+                                Text(isArabic ? "جاري جلب الترجمة الإجبارية…" : "Fetching required subtitle…")
+                                    .font(.caption).foregroundStyle(palette.secondaryText)
+                            case let .downloading(progress, written, total):
+                                ProgressView(value: progress)
+                                    .tint(palette.accent)
+                                Text(total > 0
+                                     ? String(format: "%.1f / %.1f MB (%d%%)", written, total, Int((progress * 100).rounded()))
+                                     : String(format: "%.1f MB", written))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(palette.secondaryText)
+                            case let .completed(_, hasSRT):
+                                Text(hasSRT
+                                     ? (isArabic ? "اكتمل مع الترجمة" : "Completed with subtitles")
+                                     : (isArabic ? "اكتمل التنزيل" : "Completed"))
+                                    .font(.caption).foregroundStyle(.green)
+                            case let .failed(reason):
+                                Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
+                            case .cancelled:
+                                Text(isArabic ? "تم الإلغاء" : "Cancelled")
+                                    .font(.caption).foregroundStyle(palette.secondaryText)
+                            }
+                        }
+                        Spacer()
+                        if task.status.isActive {
+                            Button(isArabic ? "إلغاء" : "Cancel") {
+                                downloads.cancel(id: task.id)
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Button {
+                                downloads.dismissFinished(id: task.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(palette.secondaryText)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(12)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
     }
 }

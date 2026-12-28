@@ -196,7 +196,7 @@ public final class CinemaLibraryStore: ObservableObject {
     public var lastWatchedFilename: String? { UserDefaults.standard.string(forKey: "altima.cinema.lastWatched") }
     private var resumePositions: [String: Double] = [:]
     #if canImport(VLCKit)
-    private let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "mkv", "avi", "webm"]
+    private let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "mkv", "avi", "webm", "ts"]
     #else
     private let videoExtensions: Set<String> = ["mp4", "mov", "m4v"]
     #endif

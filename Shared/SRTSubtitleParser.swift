@@ -131,4 +131,28 @@ public enum SRTSubtitleParser {
             .replacingOccurrences(of: "\\{\\\\[^}]*\\}", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    public static func encodeSRT(cues: [SubtitleCue]) -> Data {
+        var lines: [String] = []
+        lines.reserveCapacity(cues.count * 4)
+        for (index, cue) in cues.enumerated() {
+            lines.append("\(index + 1)")
+            lines.append("\(formatSRTTimestamp(cue.startTime)) --> \(formatSRTTimestamp(cue.endTime))")
+            lines.append(cue.text)
+            lines.append("")
+        }
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+
+    private static func formatSRTTimestamp(_ time: TimeInterval) -> String {
+        let clamped = max(0, time)
+        let totalMillis = Int((clamped * 1000).rounded())
+        let ms = totalMillis % 1000
+        let totalSeconds = totalMillis / 1000
+        let s = totalSeconds % 60
+        let totalMinutes = totalSeconds / 60
+        let m = totalMinutes % 60
+        let h = totalMinutes / 60
+        return String(format: "%02d:%02d:%02d,%03d", h, m, s, ms)
+    }
 }

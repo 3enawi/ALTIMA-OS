@@ -294,6 +294,10 @@ struct CinemaAddonCatalogsView: View {
     @State private var selectedCatalog: CatalogSelection?
     @State private var pendingPlayback: LocalMediaItem?
     @State private var filter = ""
+    @State private var showHidden = false
+    @State private var showForeign = false
+    @State private var scanningEmpty = false
+    @State private var scanStatus: String?
 
     private struct CatalogSelection: Identifiable {
         let addon: CinemaAddon
@@ -312,15 +316,57 @@ struct CinemaAddonCatalogsView: View {
     var body: some View {
         let available = catalogs
         let term = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = available.filter {
-            term.isEmpty || ($0.catalog.name ?? $0.catalog.id).localizedCaseInsensitiveContains(term)
-                || $0.addon.manifest.name.localizedCaseInsensitiveContains(term)
+        let visible = available.filter { entry in
+            if live && !showHidden && (entry.catalog.requiresSearchOnly || store.isCatalogHidden(addon: entry.addon, catalog: entry.catalog)) {
+                return false
+            }
+            if live && !showForeign && entry.catalog.isNonArabicOrEnglishOrJunk {
+                return false
+            }
+            return term.isEmpty
+                || (entry.catalog.name ?? entry.catalog.id).localizedCaseInsensitiveContains(term)
+                || entry.addon.manifest.name.localizedCaseInsensitiveContains(term)
         }
 
         VStack(alignment: .leading, spacing: 12) {
-            Text(live ? env.translated("اللايف", "Live TV") : env.translated("كتالوجات الأفلام والمسلسلات", "Movie and series catalogs"))
-                .font(.title2.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text(live ? env.translated("اللايف", "Live TV") : env.translated("كتالوجات الأفلام والمسلسلات", "Movie and series catalogs"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if live && !available.isEmpty {
+                    Button {
+                        Task { await scanAndHideEmpty(visible) }
+                    } label: {
+                        if scanningEmpty {
+                            ProgressView()
+                        } else {
+                            Label(env.translated("فحص وحذف الفاضي", "Clean empty"), systemImage: "sparkles")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(scanningEmpty)
+
+                    Menu {
+                        Toggle(env.translated("إظهار اللغات الأخرى", "Show other languages"), isOn: $showForeign)
+                        Toggle(env.translated("إظهار المخفي", "Show hidden folders"), isOn: $showHidden)
+                        if !store.hiddenCatalogKeys.isEmpty {
+                            Divider()
+                            Button(env.translated("استعادة جميع المجلدات المخفية", "Restore hidden folders")) {
+                                store.restoreHiddenCatalogs()
+                                scanStatus = env.translated("تمت استعادة المجلدات المخفية.", "Hidden folders restored.")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.title3)
+                    }
+                    .accessibilityLabel(env.translated("فلتر المجلدات", "Folder filters"))
+                }
+            }
+            if let scanStatus {
+                Text(scanStatus).font(.caption).foregroundStyle(.secondary)
+            }
             if live && !watch.favorites.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
@@ -361,7 +407,7 @@ struct CinemaAddonCatalogsView: View {
                     .textFieldStyle(.roundedBorder)
                 List {
                     if visible.isEmpty {
-                        Text(env.translated("ما في كتالوج يطابق البحث.", "No catalogs match."))
+                        Text(env.translated("ما في مجلدات مطابقة. يمكنك إظهار المخفي من زر الفلتر.", "No matching folders. Toggle filters to view hidden items."))
                     }
                     ForEach(visible) { entry in
                         Button {
@@ -370,6 +416,20 @@ struct CinemaAddonCatalogsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.catalog.name ?? entry.catalog.id)
                                 Text(entry.addon.manifest.name).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                store.hideCatalog(addon: entry.addon, catalog: entry.catalog)
+                            } label: {
+                                Label(env.translated("حذف", "Hide"), systemImage: "trash")
+                            }
+                        }
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                store.hideCatalog(addon: entry.addon, catalog: entry.catalog)
+                            } label: {
+                                Label(env.translated("إخفاء المجلد", "Hide folder"), systemImage: "eye.slash")
                             }
                         }
                     }
@@ -386,6 +446,35 @@ struct CinemaAddonCatalogsView: View {
                 pendingPlayback = $0
             }
         }
+    }
+
+    @MainActor private func scanAndHideEmpty(_ entries: [CatalogSelection]) async {
+        guard !entries.isEmpty else { return }
+        scanningEmpty = true
+        defer { scanningEmpty = false }
+        var emptyPairs: [(CinemaAddon, AddonCatalog)] = []
+        await withTaskGroup(of: (CatalogSelection, Bool).self) { group in
+            for entry in entries {
+                group.addTask {
+                    do {
+                        let items = try await AddonAPI.catalog(entry.addon, entry.catalog)
+                        return (entry, items.isEmpty)
+                    } catch {
+                        return (entry, false)
+                    }
+                }
+            }
+            for await (entry, isEmpty) in group where isEmpty {
+                emptyPairs.append((entry.addon, entry.catalog))
+            }
+        }
+        if !emptyPairs.isEmpty {
+            store.hideCatalogs(emptyPairs)
+        }
+        scanStatus = env.translated(
+            "تم فحص \(entries.count) مجلد — تم إخفاء \(emptyPairs.count) مجلد فاضي.",
+            "Scanned \(entries.count) folders — hid \(emptyPairs.count) empty folders."
+        )
     }
 }
 
@@ -408,7 +497,9 @@ private struct AddonCatalogSheet: View {
                 if loading { ProgressView() }
                 if failed { Text(env.translated("تعذّر تحميل الكتالوج.", "Couldn’t load the catalog.")) }
                 if !loading && !failed && titles.isEmpty {
-                    Text(env.translated("الإضافة ما رجّعت عناوين.", "The add-on returned no entries."))
+                    Text(catalog.isLive
+                         ? env.translated("المجلد فاضي — تم إخفاؤه تلقائياً من اللايف.", "This folder is empty — automatically hidden from Live TV.")
+                         : env.translated("الإضافة ما رجّعت عناوين.", "The add-on returned no entries."))
                 }
                 ForEach(titles.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { title in
                     NavigationLink(title.name) {
@@ -437,8 +528,15 @@ private struct AddonCatalogSheet: View {
             .toolbar { Button(env.translated("تم", "Done")) { dismiss() } }
             .task {
                 defer { loading = false }
-                do { titles = try await AddonAPI.catalog(addon, catalog) }
-                catch { if !Task.isCancelled { failed = true } }
+                do {
+                    let result = try await AddonAPI.catalog(addon, catalog)
+                    titles = result
+                    if result.isEmpty && catalog.isLive {
+                        store.hideCatalog(addon: addon, catalog: catalog)
+                    }
+                } catch {
+                    if !Task.isCancelled { failed = true }
+                }
             }
         }
     }
@@ -520,6 +618,7 @@ struct AddonSourcesView: View {
 
     @State private var rows: [ResultRow] = []
     @State private var sortedRows: [ResultRow] = []
+    @State private var hiddenForeignCount = 0
     @State private var favorite = false
     @State private var rawSubtitles: [AddonSubtitle] = []
     @State private var subtitleOptions: [CinemaSubtitleOption] = []
@@ -564,7 +663,9 @@ struct AddonSourcesView: View {
 
     private func rebuildSortedRows() {
         let mode = activeQualityMode
-        sortedRows = rows.sorted { lhs, rhs in
+        let filtered = rows.filter { !$0.stream.isNonArabicOrEnglish }
+        hiddenForeignCount = rows.count - filtered.count
+        sortedRows = filtered.sorted { lhs, rhs in
             let lScore = lhs.stream.qualitySortScore(mode: mode, addonName: lhs.addon)
             let rScore = rhs.stream.qualitySortScore(mode: mode, addonName: rhs.addon)
             if lScore != rScore { return lScore < rScore }
@@ -619,7 +720,13 @@ struct AddonSourcesView: View {
             Section {
                 if loading { ProgressView(env.translated("جاري جلب المصادر", "Finding sources")) }
                 if !loading && sortedRows.isEmpty {
-                    Text(env.translated("ما لقينا مصادر من الإضافات لهذا العنوان.", "The configured add-ons returned no sources for this title."))
+                    Text(env.translated("ما لقينا مصادر عربية أو إنجليزية لهذا العنوان.", "No Arabic or English sources were found for this title."))
+                }
+                if hiddenForeignCount > 0 {
+                    Text(env.translated("تم إخفاء \(hiddenForeignCount) مصدر بلغات غير العربي والإنجليزي.",
+                                        "Filtered out \(hiddenForeignCount) non-Arabic/English sources."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if !loading && failures > 0 {
                     Button(env.translated("بعض الإضافات ما ردّت. أعد المحاولة.", "Some add-ons failed. Try again.")) { retry += 1 }
@@ -767,6 +874,32 @@ struct AddonSourcesView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(env.palette.accent)
+
+                    if !live && row.stream.isDirectDownloadable {
+                        DownloadSourceButton(
+                            downloads: env.downloads,
+                            url: url,
+                            isArabic: env.language == .arabic
+                        ) {
+                            let preferredURL: URL?
+                            switch subtitleChoice {
+                            case let .track(option): preferredURL = option.url
+                            case .auto: preferredURL = subtitleOptions.first(where: \.isArabic)?.url
+                            case .off: preferredURL = subtitleOptions.first(where: \.isArabic)?.url
+                            }
+                            env.downloads.startDownload(
+                                title: title,
+                                videoID: videoID,
+                                mediaType: mediaType,
+                                streamURL: url,
+                                requestHeaders: row.stream.requestHeaders,
+                                isHardsubArabic: isHardsub,
+                                preferredSubtitleURL: preferredURL,
+                                fallbackSubtitleOptions: subtitleOptions,
+                                addons: store.addons
+                            )
+                        }
+                    }
 
                     Menu {
                         #if canImport(VLCKit)
@@ -943,6 +1076,60 @@ private struct SubtitleSelectionSheet: View {
     }
 }
 
+
+private struct DownloadSourceButton: View {
+    @ObservedObject var downloads: CinemaDownloadManager
+    let url: URL
+    let isArabic: Bool
+    let onStart: () -> Void
+
+    var body: some View {
+        let matching = downloads.tasks.first(where: { $0.sourceURL == url })
+        if let task = matching, task.status.isActive {
+            HStack(spacing: 6) {
+                switch task.status {
+                case .fetchingSubtitle:
+                    ProgressView().controlSize(.small)
+                    Text(isArabic ? "ترجمة…" : "Subs…").font(.caption)
+                case let .downloading(progress, _, _):
+                    ProgressView(value: progress)
+                        .frame(width: 58)
+                    Text("\(Int((progress * 100).rounded()))%")
+                        .font(.caption.monospacedDigit())
+                default:
+                    EmptyView()
+                }
+                Button {
+                    downloads.cancel(id: task.id)
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Button(action: onStart) {
+                    Label(isArabic ? "تنزيل + ترجمة" : "Download + Sub", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.bordered)
+
+                if let task = matching {
+                    switch task.status {
+                    case .completed:
+                        Text(isArabic ? "تم الحفظ بالمكتبة" : "Saved to Library")
+                            .font(.caption2).foregroundStyle(.green)
+                    case let .failed(msg):
+                        Text(msg)
+                            .font(.caption2).foregroundStyle(.red)
+                            .lineLimit(2)
+                    default:
+                        EmptyView()
+                    }
+                }
+            }
+        }
+    }
+}
 
 private struct AddonSafariPlayer: UIViewControllerRepresentable {
     let url: URL

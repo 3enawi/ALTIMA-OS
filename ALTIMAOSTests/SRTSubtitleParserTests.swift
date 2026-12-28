@@ -42,4 +42,18 @@ final class SRTSubtitleParserTests: XCTestCase {
         XCTAssertEqual(cues[0].text, "السطر الأول")
         XCTAssertEqual(cues[1].text, "السطر الثاني")
     }
+
+    func testEncodeSRTRoundTripsArabicCues() {
+        let original = [
+            SubtitleCue(id: 1, startTime: 1.25, endTime: 4.5, text: "مرحباً بالحلقة الأولى"),
+            SubtitleCue(id: 2, startTime: 3661.0, endTime: 3665.75, text: "نهاية الحلقة")
+        ]
+        let encoded = SRTSubtitleParser.encodeSRT(cues: original)
+        let parsed = SRTSubtitleParser.parse(data: encoded)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertEqual(parsed[0].text, "مرحباً بالحلقة الأولى")
+        XCTAssertEqual(parsed[0].startTime, 1.25, accuracy: 0.01)
+        XCTAssertEqual(parsed[1].startTime, 3661.0, accuracy: 0.01)
+        XCTAssertEqual(parsed[1].endTime, 3665.75, accuracy: 0.01)
+    }
 }
